@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import api from '../services/api';
-import staffAuthService from '../services/staffAuthService';
+import staffAuthService, { staffPasswordUtils } from '../services/staffAuthService';
 import { parseApiError } from '../utils/errorHandler';
 import {
   isAdminUser,
@@ -24,7 +24,16 @@ export const AuthProvider = ({ children }) => {
       return null;
     }
     const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
+    if (!savedUser) return null;
+    try {
+      const parsed = JSON.parse(savedUser);
+      if (staffPasswordUtils.mustChangePassword(parsed)) {
+        parsed.must_change_password = true;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
   });
   const [accessToken, setAccessToken] = useState(() => {
     const sessionActive = sessionStorage.getItem('session_active');
@@ -153,6 +162,16 @@ export const AuthProvider = ({ children }) => {
 
       // Check if user has administrative clearance
       if (userData.is_staff || userData.is_superuser || ['ADMIN', 'SUPER_ADMIN'].includes(userData.role)) {
+        const mustChange = staffPasswordUtils.mustChangePassword(userData);
+        if (mustChange) {
+          userData.must_change_password = true;
+          staffPasswordUtils.setPasswordFlag(userData.id, true, password);
+          if (userData.login_id) staffPasswordUtils.setPasswordFlag(userData.login_id, true, password);
+          if (userData.username) staffPasswordUtils.setPasswordFlag(userData.username, true, password);
+          if (userData.email) staffPasswordUtils.setPasswordFlag(userData.email, true, password);
+        }
+        sessionStorage.setItem('gos_session_temp_pass', password);
+        localStorage.setItem('gos_session_temp_pass', password);
         setUser(userData);
         setAccessToken(access);
         localStorage.setItem('user', JSON.stringify(userData));
@@ -161,7 +180,7 @@ export const AuthProvider = ({ children }) => {
         sessionStorage.setItem('session_active', 'true');
 
         showToast(message || 'Welcome to Admin Portal!');
-        return { success: true, user: userData, role: userData.role, isStaff: false };
+        return { success: true, user: userData, role: userData.role, isStaff: false, mustChangePassword: mustChange };
       }
     } catch (err) {
       adminErr = err;
@@ -179,6 +198,9 @@ export const AuthProvider = ({ children }) => {
       const refresh = staffRes.refresh || staffRes.refresh_token;
       const rawProfile = staffRes.staff_profile || staffRes.user || staffRes.staff || staffRes.data || staffRes;
 
+      const mustChange = staffPasswordUtils.mustChangePassword({ ...rawProfile, login_id: cleanId }) ||
+        !!(staffRes.must_change_password || rawProfile.must_change_password || staffRes.is_temporary_password);
+
       const normalizedStaff = {
         ...rawProfile,
         isStaff: true,
@@ -189,8 +211,17 @@ export const AuthProvider = ({ children }) => {
         department_code: rawProfile.department_code,
         departments: rawProfile.departments || (rawProfile.department_code ? [rawProfile.department_code] : []),
         permissions: rawProfile.permissions || [],
-        must_change_password: !!(staffRes.must_change_password || rawProfile.must_change_password || staffRes.is_temporary_password),
+        must_change_password: mustChange,
       };
+
+      sessionStorage.setItem('gos_session_temp_pass', password);
+      localStorage.setItem('gos_session_temp_pass', password);
+      if (mustChange) {
+        staffPasswordUtils.setPasswordFlag(normalizedStaff.id, true, password);
+        if (normalizedStaff.login_id) staffPasswordUtils.setPasswordFlag(normalizedStaff.login_id, true, password);
+        if (normalizedStaff.employee_id) staffPasswordUtils.setPasswordFlag(normalizedStaff.employee_id, true, password);
+        if (normalizedStaff.email) staffPasswordUtils.setPasswordFlag(normalizedStaff.email, true, password);
+      }
 
       setUser(normalizedStaff);
       setAccessToken(access);
@@ -244,6 +275,7 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
+        setUser,
         accessToken,
         loading,
         toast,
@@ -259,6 +291,7 @@ export const AuthProvider = ({ children }) => {
         defaultTab: getDefaultTabForUser(user),
         userPermissions: getUserPermissions(user),
         staffAuthService,
+        staffPasswordUtils,
         changeStaffPassword: staffAuthService.changePassword,
         forgotStaffPassword: staffAuthService.forgotPassword,
         resetStaffPassword: staffAuthService.resetPassword,

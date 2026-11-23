@@ -158,10 +158,14 @@ export const isStaffUser = (user) => {
   if (isAdminUser(user)) return false;
   return (
     user.isStaff === true ||
+    user.is_staff === true ||
     user.role === 'STAFF' ||
+    user.role === 'HOTEL_STAFF' ||
     Boolean(user.employee_id) ||
     Boolean(user.department_code) ||
-    Boolean(user.department)
+    Boolean(user.department) ||
+    Boolean(user.login_id) ||
+    (typeof user.username === 'string' && /\.[a-z]+[0-9]{3}$/i.test(user.username))
   );
 };
 

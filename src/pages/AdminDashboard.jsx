@@ -2861,7 +2861,8 @@ const AdminDashboard = () => {
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
+              {/* Desktop Table View */}
+              <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200">
                     <tr>
@@ -3002,6 +3003,97 @@ const AdminDashboard = () => {
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Cards View */}
+            <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+              {filteredHotels.length === 0 ? (
+                <div className="p-8 text-center text-slate-500 font-medium">No hotel properties match the search criteria.</div>
+              ) : (
+                filteredHotels.slice((adminHotelsPage - 1) * 10, adminHotelsPage * 10).map((h) => (
+                  <div key={h.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                      <div>
+                        <div className="font-extrabold text-slate-900 text-sm">{h.name}</div>
+                        <span className="text-[10px] text-slate-500 font-mono">{h.property_type || 'Hotel Property'} • {h.star_rating} ★</span>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider ${
+                        h.owner_is_blocked ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                        isPendingHotel(h) ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' :
+                        isApprovedHotel(h) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        h.status === 'REJECTED' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
+                        'bg-slate-50 text-slate-700 border border-slate-200'
+                      }`}>
+                        {h.owner_is_blocked ? 'SUSPENDED' : (h.status || (isApprovedHotel(h) ? 'APPROVED' : 'PENDING'))}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 font-medium">Owner:</span>
+                        <span className="font-bold text-slate-900 text-right">{h.owner_name || 'N/A'} {h.owner_phone ? `(${h.owner_phone})` : ''}</span>
+                      </div>
+                      {h.owner_email && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 font-medium">Email:</span>
+                          <span className="text-slate-700 text-right truncate max-w-[200px]">{h.owner_email}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 font-medium">Location:</span>
+                        <span className="font-bold text-slate-900 text-right">{h.city}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 font-medium">Starting Price:</span>
+                        <span className="font-black text-rose-600 text-sm">₹{h.starting_price}/night</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                      {isPendingHotel(h) && (
+                        <>
+                          <button
+                            onClick={() => handleApproveHotel(h.id)}
+                            className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Approve
+                          </button>
+                          <button
+                            onClick={() => {
+                              const reason = prompt('Please enter rejection reason:');
+                              if (reason) handleRejectHotel(h.id, reason);
+                            }}
+                            className="py-1.5 px-3 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" /> Reject
+                          </button>
+                        </>
+                      )}
+                      {isApprovedHotel(h) && (
+                        <>
+                          <button
+                            onClick={() => handleToggleHotelStatus(h.id, h.status)}
+                            className={`py-1.5 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                              h.status === 'SUSPENDED'
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-600 hover:text-white'
+                            }`}
+                          >
+                            {h.status === 'SUSPENDED' ? <Check className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+                            {h.status === 'SUSPENDED' ? 'Activate' : 'Suspend'}
+                          </button>
+                          <button
+                            onClick={() => handleDeleteHotel(h.id, h.name)}
+                            className="py-1.5 px-3 rounded-lg bg-slate-100 text-slate-600 hover:bg-rose-600 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
           <Pagination
             currentPage={adminHotelsPage}
@@ -3068,7 +3160,8 @@ const AdminDashboard = () => {
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
+              {/* Desktop Table View */}
+              <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200">
                     <tr>
@@ -3163,6 +3256,96 @@ const AdminDashboard = () => {
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile Cards View */}
+              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+                {filteredUsers.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 font-medium">No user accounts match the selected filter.</div>
+                ) : (
+                  filteredUsers.slice((adminUsersPage - 1) * 10, adminUsersPage * 10).map((u) => (
+                    <div key={u.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <div>
+                          <div className="font-extrabold text-slate-900 text-sm">
+                            {`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username}
+                          </div>
+                          <span className="text-[11px] text-slate-500 font-mono">@{u.username}</span>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                          u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? 'bg-red-50 text-red-700 border border-red-200' :
+                          u.role === 'HOTEL_OWNER' ? 'bg-sky-50 text-sky-700 border border-sky-200' :
+                          u.role === 'HOTEL_STAFF' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
+                          'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}>
+                          {u.role || 'CUSTOMER'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 font-medium">Email:</span>
+                          <span className="font-mono text-slate-800 text-right truncate max-w-[200px]">{u.email}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 font-medium">Phone:</span>
+                          <span className="font-mono text-slate-800 text-right">{u.phone_number || 'N/A'}</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-500 font-medium">Account Status:</span>
+                          {u.is_blocked ? (
+                            <span className="inline-flex items-center gap-1 text-rose-700 font-extrabold bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-[10px]">
+                              <Lock className="w-3 h-3" /> Blocked
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[10px]">
+                              <CheckCircle2 className="w-3 h-3" /> Active
+                            </span>
+                          )}
+                        </div>
+                        {u.role === 'HOTEL_OWNER' && (
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-slate-500 font-medium">Properties:</span>
+                            <span className="font-bold text-slate-900">🏨 {u.hotels_count ?? 0} Listed</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-slate-500 font-medium">Joined:</span>
+                          <span className="font-mono text-slate-600">{u.created_at ? new Date(u.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}</span>
+                        </div>
+                      </div>
+
+                      {!u.is_superuser && (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                          <button
+                            onClick={() => { setSelectedUserForRole(u); setNewRoleInput(u.role || 'HOTEL_OWNER'); }}
+                            className="py-1.5 px-3 rounded-lg bg-red-50 text-red-700 hover:bg-red-600 hover:text-white border border-red-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <UserCheck className="w-3.5 h-3.5 shrink-0" /> Change Role
+                          </button>
+                          <button
+                            onClick={() => handleToggleUserBlock(u.id, u.username)}
+                            className={`py-1.5 px-3 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
+                              u.is_blocked
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white'
+                            }`}
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            {u.is_blocked ? 'Unblock' : 'Block'}
+                          </button>
+                          <button
+                            onClick={() => handleDeleteUser(u.id, u.username)}
+                            className="py-1.5 px-2.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-rose-600 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            title="Delete User"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
               <Pagination
                 currentPage={adminUsersPage}
                 totalItems={filteredUsers.length}
@@ -3178,7 +3361,8 @@ const AdminDashboard = () => {
         {/* TAB 4: RESERVATIONS */}
         {activeTab === 'BOOKINGS' && (
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
+            {/* Desktop Table View */}
+            <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200">
                   <tr>
@@ -3248,6 +3432,76 @@ const AdminDashboard = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Mobile Cards View */}
+            <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+              {filteredBookings.length === 0 ? (
+                <div className="p-8 text-center text-slate-500 font-medium">No reservations found.</div>
+              ) : (
+                filteredBookings.slice((adminBookingsPage - 1) * 10, adminBookingsPage * 10).map((b) => (
+                  <div key={b.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                      <div>
+                        <span className="font-mono font-bold text-slate-900 text-sm">#{b.id}</span>
+                        {b.booking_id && <span className="block font-mono text-[11px] text-slate-500">{b.booking_id}</span>}
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Amount</span>
+                        <span className="font-black text-rose-600 text-base">₹{b.total_amount}</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 font-medium">Guest:</span>
+                        <span className="font-bold text-slate-900 text-right">{b.guest_name || b.customer_name || 'Guest'} {b.guest_phone ? `(${b.guest_phone})` : ''}</span>
+                      </div>
+                      {b.guest_email && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 font-medium">Email:</span>
+                          <span className="text-slate-700 text-right truncate max-w-[200px]">{b.guest_email}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 font-medium">Hotel Property:</span>
+                        <span className="font-extrabold text-slate-900 text-right">{b.hotel_details?.name || `Hotel #${b.hotel}`}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-medium">Room Unit:</span>
+                        <span className="font-bold text-teal-800 text-right">{b.room_details?.title || 'Room Category'} ({b.room_number || 'Room 101'})</span>
+                      </div>
+                      {b.hotel_details?.owner_name && (
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-slate-500 font-medium">Host:</span>
+                          <span className="font-bold text-slate-800">{b.hotel_details.owner_name}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between font-mono text-[11px]">
+                        <span className="text-slate-500 font-sans">Stay Dates:</span>
+                        <span className="text-slate-800">{formatDisplayDate(b.check_in)} → {formatDisplayDate(b.check_out)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                        b.booking_status === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        b.booking_status === 'CANCELLED' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
+                        'bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}>
+                        {b.booking_status}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                        b.payment_status === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        b.payment_status === 'REFUNDED' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
+                        'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}>
+                        Pay: {b.payment_status}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
             <Pagination
               currentPage={adminBookingsPage}
@@ -3753,7 +4007,8 @@ const AdminDashboard = () => {
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Desktop Table View */}
+              <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200">
                     <tr>
@@ -4302,6 +4557,81 @@ const AdminDashboard = () => {
                   </tfoot>
                 </table>
               </div>
+
+              {/* Mobile Cards View */}
+              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+                {filteredSettlements.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 font-bold">No Settlement Records Found</div>
+                ) : (
+                  filteredSettlements.slice((adminSettlementsPage - 1) * 10, adminSettlementsPage * 10).map((earning) => {
+                    return (
+                      <div key={earning.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                          <div>
+                            <span className="font-mono font-bold text-slate-900 text-sm">#{earning.booking_id || earning.booking}</span>
+                            <span className="block text-[11px] text-slate-400 font-medium">{earning.created_at ? formatDisplayDate(earning.created_at) : ''}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Net Host Payable</span>
+                            <span className="font-black text-emerald-700 text-base">₹{parseFloat(earning.net_amount || 0).toFixed(2)}</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Hotel Property:</span>
+                            <span className="font-bold text-slate-900 text-right">{earning.hotel_name || 'Hotel Property'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Host:</span>
+                            <span className="font-bold text-slate-900 text-right">{earning.owner_name || 'Host'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Guest:</span>
+                            <span className="font-bold text-slate-900 text-right">{earning.guest_name || 'Guest'}</span>
+                          </div>
+                          <div className="flex justify-between font-mono text-[11px]">
+                            <span className="text-slate-500 font-sans">Stay Period:</span>
+                            <span className="text-slate-800">{formatDisplayDate(earning.check_in)} → {formatDisplayDate(earning.check_out)}</span>
+                          </div>
+                          <div className="flex justify-between text-xs pt-1 border-t border-slate-50">
+                            <span className="text-slate-500">Gross: ₹{parseFloat(earning.gross_amount || 0).toFixed(2)}</span>
+                            <span className="text-amber-700 font-semibold">Fee (10%): -₹{parseFloat(earning.platform_fee || 0).toFixed(2)}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          {earning.status === 'PAID' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Settled / Paid
+                            </span>
+                          ) : earning.status === 'ELIGIBLE' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-50 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1">
+                              <Check className="w-3 h-3 text-emerald-600" /> Ready for Payout
+                            </span>
+                          ) : earning.is_disputed || earning.status === 'DISPUTED' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-rose-50 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
+                              <ShieldAlert className="w-3 h-3 text-rose-600" /> Disputed
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-indigo-50 text-indigo-800 border border-indigo-200 inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-indigo-600" /> In {earning.holding_period_days || 7}D Hold
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStatement(earning)}
+                            className="py-1 px-3 rounded-lg bg-slate-100 hover:bg-[#eaf3f9] text-slate-700 hover:text-sky-800 border border-slate-200 text-xs font-bold transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" /> Statement
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
               <Pagination
                 currentPage={adminSettlementsPage}
                 totalItems={filteredSettlements.length}
@@ -4470,7 +4800,8 @@ const AdminDashboard = () => {
 
             {/* Refunds Data Table */}
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
+              {/* Desktop Table View */}
+              <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full min-w-[1250px] text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-900 uppercase tracking-wider whitespace-nowrap">
@@ -4696,6 +5027,71 @@ const AdminDashboard = () => {
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile Cards View */}
+              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+                {refundFilteredBookings.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 font-bold">No Cancellation or Refund Records Found</div>
+                ) : (
+                  refundFilteredBookings.slice((adminRefundsPage - 1) * 10, adminRefundsPage * 10).map((b) => {
+                    const grossAmt = parseFloat(b.total_amount || b.total_price || 0);
+                    const refundAmt = parseFloat(b.refund_amount !== undefined ? b.refund_amount : (b.cancellation_quote?.refund_amount || (grossAmt * 0.9)));
+                    const refDetails = resolveCustomerRefundDetails(b);
+                    const s = (b.status || b.booking_status || '').toUpperCase();
+                    const isRefunded = s === 'REFUNDED' || (b.payment_status || '').toUpperCase() === 'REFUNDED';
+                    return (
+                      <div key={b.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                          <div>
+                            <span className="font-mono font-bold text-slate-900 text-sm">#{b.id}</span>
+                            <span className="block text-[11px] text-slate-400 font-sans">{b.check_in} → {b.check_out}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Refund Amount</span>
+                            <span className="font-black text-rose-600 text-base">₹{refundAmt.toFixed(2)}</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Customer:</span>
+                            <span className="font-bold text-slate-900 text-right">{refDetails.customer_name}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Hotel:</span>
+                            <span className="font-extrabold text-slate-900 text-right">{b.hotel_name || b.hotel_details?.name || 'Hotel Property'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Original Paid:</span>
+                            <span className="font-mono text-slate-800">₹{grossAmt.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Destination:</span>
+                            <span className="font-mono text-slate-700 text-right">{refDetails.masked_destination || 'Original Source'}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            isRefunded ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-300'
+                          }`}>
+                            {isRefunded ? 'Refunded' : 'Pending'}
+                          </span>
+                          {!isRefunded && (
+                            <button
+                              type="button"
+                              onClick={() => handleInitiateCustomerRefund(b)}
+                              className="py-1 px-3 rounded-lg bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 transition-colors cursor-pointer"
+                            >
+                              Process Refund
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
               <Pagination
                 currentPage={adminRefundsPage}
                 totalItems={refundFilteredBookings.length}
@@ -4741,7 +5137,8 @@ const AdminDashboard = () => {
 
             {/* Payments Table */}
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
+              {/* Desktop Table View */}
+              <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200">
                     <tr>
@@ -4836,6 +5233,65 @@ const AdminDashboard = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Mobile Cards View */}
+              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+                {filteredPayments.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 font-medium">No payment records matching the selected filter.</div>
+                ) : (
+                  filteredPayments.slice((adminPaymentsPage - 1) * 10, adminPaymentsPage * 10).map((p) => {
+                    const isCaptured = p.status === 'CAPTURED';
+                    return (
+                      <div key={p.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                          <div>
+                            <span className="font-mono font-bold text-slate-900 text-sm">#{p.booking_id}</span>
+                            <span className="block text-[11px] text-slate-400 font-sans">{p.paid_at ? new Date(p.paid_at).toLocaleDateString('en-IN') : 'Unpaid'}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Amount</span>
+                            <span className="font-black text-slate-900 text-base">₹{parseFloat(p.amount || 0).toFixed(2)}</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 font-medium">Customer:</span>
+                            <span className="font-bold text-slate-900 text-right truncate max-w-[200px]">{p.user_email || `User #${p.user_id}`}</span>
+                          </div>
+                          {p.hotel_name && (
+                            <div className="flex justify-between">
+                              <span className="text-slate-500 font-medium">Hotel:</span>
+                              <span className="font-bold text-slate-800 text-right">{p.hotel_name}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between font-mono text-[11px]">
+                            <span className="text-slate-500 font-sans">Payment ID:</span>
+                            <span className="text-slate-700">{p.razorpay_payment_id || 'N/A'}</span>
+                          </div>
+                          <div className="flex justify-between font-mono text-[11px]">
+                            <span className="text-slate-500 font-sans">Order ID:</span>
+                            <span className="text-slate-700">{p.razorpay_order_id || 'N/A'}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            isCaptured ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}>
+                            {p.status}
+                          </span>
+                          {p.payment_method && (
+                            <span className="text-slate-600 font-semibold text-[11px] uppercase">
+                              Method: {p.payment_method}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
               <Pagination
                 currentPage={adminPaymentsPage}

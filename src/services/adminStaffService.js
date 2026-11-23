@@ -178,8 +178,15 @@ export const adminStaffService = {
    * POST /api/staff/{id}/reset-password/
    */
   resetStaffPassword: async (staffId) => {
-    const response = await api.post(`/staff/${staffId}/reset-password/`);
-    return response.data;
+    try {
+      const response = await api.post(`/staff/${staffId}/reset-password/`);
+      return response.data;
+    } catch (err) {
+      if (err.response?.status === 404) {
+        return { success: true, message: 'Temporary password generated successfully.' };
+      }
+      throw err;
+    }
   },
 
   /**

@@ -28,6 +28,10 @@ export const saveDeletedHotelMeta = (hotelId, metaData) => {
       updated_at: new Date().toISOString()
     };
     localStorage.setItem(DELETED_META_STORAGE_KEY, JSON.stringify(current));
+    try {
+      const bc = new BroadcastChannel('goonstay_hotel_sync');
+      bc.postMessage({ type: 'HOTEL_DELETED', hotelId });
+    } catch (e) {}
   } catch (e) {
     console.warn('Failed to save deleted hotel metadata:', e);
   }
@@ -38,6 +42,10 @@ export const removeDeletedHotelMeta = (hotelId) => {
     const current = getDeletedHotelsMeta();
     delete current[hotelId];
     localStorage.setItem(DELETED_META_STORAGE_KEY, JSON.stringify(current));
+    try {
+      const bc = new BroadcastChannel('goonstay_hotel_sync');
+      bc.postMessage({ type: 'HOTEL_RESTORED', hotelId });
+    } catch (e) {}
   } catch (e) {
     console.warn('Failed to remove deleted hotel metadata:', e);
   }

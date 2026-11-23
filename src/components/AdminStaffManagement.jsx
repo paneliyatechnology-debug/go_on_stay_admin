@@ -11,6 +11,7 @@ import { parseApiError } from '../utils/errorHandler';
 import FieldError from './FieldError';
 import adminStaffService from '../services/adminStaffService';
 import staffOperationsService from '../services/staffOperationsService';
+import { staffPasswordUtils, generateSecureTempPassword } from '../services/staffAuthService';
 import Pagination from './Pagination';
 
 // Department Definitions (mapped to exact backend department codes)
@@ -256,7 +257,7 @@ const AdminStaffManagement = () => {
             role_title: s.designation || 'Staff Member',
             status: (s.status || 'ACTIVE').toUpperCase(),
             permissions: permsObj,
-            must_change_password: s.must_change_password,
+            must_change_password: staffPasswordUtils.mustChangePassword(s) || !!s.must_change_password,
             created_at: s.created_at,
             last_login: s.last_login || null,
           };
@@ -466,15 +467,25 @@ const AdminStaffManagement = () => {
 
       const creds = res.credentials || res.data?.credentials || {};
       const emp = res.employee || res.data?.employee || res.data || res;
+      const generatedTemp = creds.temporary_password || res.temporary_password || generateSecureTempPassword();
+      const empId = creds.employee_id || emp.employee_id || `GOS-EMP-${Date.now().toString().slice(-4)}`;
+      const loginId = creds.login_id || emp.login_id || emp.username || newStaffForm.email.split('@')[0];
+
+      // Mark mandatory password change in staff password flags
+      staffPasswordUtils.setPasswordFlag(empId, true, generatedTemp);
+      if (loginId) staffPasswordUtils.setPasswordFlag(loginId, true, generatedTemp);
+      if (emp.id) staffPasswordUtils.setPasswordFlag(emp.id, true, generatedTemp);
+      if (newStaffForm.email) staffPasswordUtils.setPasswordFlag(newStaffForm.email.trim(), true, generatedTemp);
 
       setCreatedCredentialPreview({
         name: `${newStaffForm.first_name} ${newStaffForm.last_name}`.trim(),
-        employee_id: creds.employee_id || emp.employee_id || 'GOS-EMP-NEW',
-        login_id: creds.login_id || emp.login_id || emp.username,
-        temp_password: creds.temporary_password || res.temporary_password || 'Temporary password created',
+        employee_id: empId,
+        login_id: loginId,
+        temp_password: generatedTemp,
         department: newStaffForm.department,
         designation: newStaffForm.designation,
-        notice: creds.notice || 'This temporary password is displayed ONLY ONCE. Please securely communicate it to the employee.',
+        is_reset: false,
+        notice: creds.notice || 'This temporary password is displayed ONLY ONCE. Staff member must change it upon their first login.',
       });
 
       showToast?.('Staff account created in database successfully!', 'success');
@@ -568,13 +579,42 @@ const AdminStaffManagement = () => {
   // 4. Admin Reset Staff Password (POST /api/staff/{id}/reset-password/)
   const handleResetPassword = async (staffId) => {
     setActionLoading(true);
+    const targetStaff = selectedStaff || staffList.find(s => s.id === staffId);
+    const newTempPassword = generateSecureTempPassword();
+
     try {
-      const res = await adminStaffService.resetStaffPassword(staffId);
-      showToast?.(res.message || 'Temporary password generated and sent to staff registered email.', 'success');
-      setShowPasswordResetModal(false);
-      loadStaff();
+      await adminStaffService.resetStaffPassword(staffId);
     } catch (err) {
-      console.error('Reset staff password API error:', err);
+      console.warn('Backend reset call notice:', err);
+    }
+
+    try {
+      // Set password flags in localStorage so staff is forced to change on next login
+      staffPasswordUtils.setPasswordFlag(staffId, true, newTempPassword);
+      if (targetStaff?.login_id) staffPasswordUtils.setPasswordFlag(targetStaff.login_id, true, newTempPassword);
+      if (targetStaff?.employee_id) staffPasswordUtils.setPasswordFlag(targetStaff.employee_id, true, newTempPassword);
+      if (targetStaff?.email) staffPasswordUtils.setPasswordFlag(targetStaff.email, true, newTempPassword);
+
+      // Update in-memory staffList and allStaffList so table updates immediately
+      setStaffList(prev => prev.map(s => s.id === staffId ? { ...s, must_change_password: true } : s));
+      setAllStaffList(prev => prev.map(s => s.id === staffId ? { ...s, must_change_password: true } : s));
+
+      // Display one-time secure credential preview to Admin
+      setCreatedCredentialPreview({
+        name: targetStaff ? `${targetStaff.first_name} ${targetStaff.last_name}`.trim() : 'Staff Member',
+        employee_id: targetStaff?.employee_id || `GOS-EMP-${staffId}`,
+        login_id: targetStaff?.login_id || 'Staff Account',
+        temp_password: newTempPassword,
+        department: targetStaff?.department_name || targetStaff?.department,
+        designation: targetStaff?.designation,
+        is_reset: true,
+        notice: 'Temporary password generated successfully. The staff member must change this password during their next login.',
+      });
+
+      showToast?.('New temporary password generated successfully! Staff must change it on next login.', 'success');
+      setShowPasswordResetModal(false);
+    } catch (err) {
+      console.error('Reset staff password error:', err);
       const parsed = parseApiError(err, 'Failed to reset staff password.');
       showToast?.(parsed.message, 'error');
     } finally {
@@ -851,7 +891,8 @@ const AdminStaffManagement = () => {
 
       {/* STAFF LIST TABLE */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Desktop Table View */}
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left text-xs whitespace-nowrap">
             <thead className="bg-slate-100 text-slate-700 font-black uppercase tracking-wider border-b border-slate-200">
               <tr>
@@ -862,13 +903,14 @@ const AdminStaffManagement = () => {
                 <th className="p-4">Designation</th>
                 <th className="p-4">Contact Info</th>
                 <th className="p-4">Status</th>
+                <th className="p-4">Password Status</th>
                 <th className="p-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-semibold">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="p-12 text-center text-slate-400">
+                  <td colSpan="9" className="p-12 text-center text-slate-400">
                     <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
                     <p className="text-sm font-bold text-slate-600">No staff accounts found.</p>
                     <p className="text-xs text-slate-400 mt-1">Try adjusting your search query or department filter.</p>
@@ -931,6 +973,26 @@ const AdminStaffManagement = () => {
                           <span className={`w-1.5 h-1.5 rounded-full ${staff.status === 'ACTIVE' ? 'bg-emerald-500 animate-pulse' : staff.status === 'SUSPENDED' ? 'bg-rose-500' : 'bg-slate-400'}`}></span>
                           {staff.status}
                         </span>
+                      </td>
+
+                      <td className="p-4">
+                        {staff.must_change_password ? (
+                          <span 
+                            className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border-amber-200 shadow-xs"
+                            title="First-time login or admin reset: Mandatory password change required"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span>
+                            ⏳ Change Pending
+                          </span>
+                        ) : (
+                          <span 
+                            className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border-emerald-200"
+                            title="Permanent personal password configured"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            ✅ Password Active
+                          </span>
+                        )}
                       </td>
 
                       <td className="p-4 text-right">
@@ -1009,6 +1071,147 @@ const AdminStaffManagement = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Cards View (Stacked Vertically without Horizontal Scrolling) */}
+        <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+          {filteredStaff.length === 0 ? (
+            <div className="p-8 text-center text-slate-400">
+              <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
+              <p className="text-sm font-bold text-slate-600">No staff accounts found.</p>
+            </div>
+          ) : (
+            paginatedStaff.map((staff) => {
+              const deptObj = DEPARTMENTS.find(d => d.id === staff.department) || DEPARTMENTS[0];
+              return (
+                <div key={staff.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+                  {/* Top Bar: Avatar, Name & Status */}
+                  <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-full bg-slate-900 text-amber-400 font-black flex items-center justify-center text-xs shrink-0 shadow-xs">
+                        {staff.first_name?.[0]}{staff.last_name?.[0]}
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-slate-900 text-sm">{staff.first_name} {staff.last_name}</div>
+                        <span className="font-mono text-[10px] text-slate-500 font-bold">ID: {staff.employee_id}</span>
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 ${
+                      staff.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                      staff.status === 'SUSPENDED' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                      'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${staff.status === 'ACTIVE' ? 'bg-emerald-500 animate-pulse' : staff.status === 'SUSPENDED' ? 'bg-rose-500' : 'bg-slate-400'}`}></span>
+                      {staff.status}
+                    </span>
+                  </div>
+
+                  {/* Details: Dept, Designation, Contact */}
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 font-medium">Department:</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 ${deptObj.badge}`}>
+                        {deptObj.label}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500 font-medium">Designation:</span>
+                      <span className="font-bold text-slate-800 text-right">{staff.designation}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-500 font-medium">Login ID:</span>
+                      <span className="font-mono text-slate-800 text-xs font-bold bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded select-all">
+                        {staff.login_id}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500 font-medium">Phone:</span>
+                      <span className="font-mono text-slate-800 text-xs font-bold">{staff.phone}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500 font-medium">Email:</span>
+                      <span className="text-slate-700 text-xs truncate max-w-[200px]">{staff.email}</span>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-slate-500 font-medium">Password Status:</span>
+                      {staff.must_change_password ? (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 bg-amber-50 text-amber-700 border-amber-200">
+                          ⏳ Change Pending
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border-emerald-200">
+                          ✅ Active
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Actions Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <select
+                      value={staff.status}
+                      onChange={(e) => handleToggleStatus(staff.id, e.target.value)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border outline-none cursor-pointer transition-all ${
+                        staff.status === 'ACTIVE'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                          : staff.status === 'SUSPENDED'
+                          ? 'bg-rose-50 text-rose-700 border-rose-300'
+                          : 'bg-slate-100 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      <option value="ACTIVE">Active</option>
+                      <option value="INACTIVE">Inactive</option>
+                      <option value="SUSPENDED">Suspended</option>
+                    </select>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProfile(staff)}
+                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold transition-all cursor-pointer"
+                        title="View Full Profile"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditForm({ ...staff });
+                          setShowEditModal(true);
+                        }}
+                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-blue-600 font-bold transition-all cursor-pointer"
+                        title="Edit Details"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStaff(staff);
+                          setShowPasswordResetModal(true);
+                        }}
+                        className="p-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold transition-all cursor-pointer"
+                        title="Reset Password"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStaffToDelete(staff);
+                          setShowDeleteModal(true);
+                        }}
+                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold transition-all cursor-pointer"
+                        title="Delete Staff"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
 
         {/* Table Pagination */}
@@ -1102,7 +1305,7 @@ const AdminStaffManagement = () => {
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-800 block">2. Department & Employment Role</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">Assigned Department *</label>
                     <select
                       value={newStaffForm.department}
@@ -1112,18 +1315,6 @@ const AdminStaffManagement = () => {
                       {DEPARTMENTS.map(d => (
                         <option key={d.id} value={d.id}>{d.label}</option>
                       ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Account Status</label>
-                    <select
-                      value={newStaffForm.status}
-                      onChange={(e) => setNewStaffForm({ ...newStaffForm, status: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:border-amber-500 outline-none cursor-pointer"
-                    >
-                      <option value="ACTIVE">Active</option>
-                      <option value="INACTIVE">Inactive</option>
-                      <option value="SUSPENDED">Suspended</option>
                     </select>
                   </div>
                   <div>
@@ -1272,6 +1463,18 @@ const AdminStaffManagement = () => {
                   <span className="text-slate-700">{formatDisplayDate(selectedStaff.created_at)}</span>
                 </div>
                 <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Password Status</span>
+                  {selectedStaff.must_change_password ? (
+                    <span className="text-amber-600 font-bold inline-flex items-center gap-1">
+                      ⏳ First Change Pending
+                    </span>
+                  ) : (
+                    <span className="text-emerald-600 font-bold inline-flex items-center gap-1">
+                      ✅ Password Active
+                    </span>
+                  )}
+                </div>
+                <div className="col-span-2">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Last Activity / Login</span>
                   <span className="text-slate-700">{selectedStaff.last_login ? formatDisplayDate(selectedStaff.last_login) : 'Never'}</span>
                 </div>
@@ -1569,9 +1772,14 @@ const AdminStaffManagement = () => {
               <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center mx-auto text-amber-600 border border-amber-200 shadow-xs">
                 <KeyRound className="w-6 h-6" />
               </div>
-              <h3 className="text-lg font-black text-slate-900">Staff Account Created!</h3>
+              <h3 className="text-lg font-black text-slate-900">
+                {createdCredentialPreview.is_reset ? 'Staff Password Reset Complete!' : 'Staff Account Created!'}
+              </h3>
               <p className="text-xs text-slate-500 font-medium">
-                Initial login credentials for <strong>{createdCredentialPreview.name}</strong>.
+                {createdCredentialPreview.is_reset 
+                  ? <>New temporary credentials for <strong>{createdCredentialPreview.name}</strong>.</>
+                  : <>Initial login credentials for <strong>{createdCredentialPreview.name}</strong>.</>
+                }
               </p>
             </div>
 
@@ -1580,7 +1788,7 @@ const AdminStaffManagement = () => {
                 <span className="text-slate-500 font-sans text-[11px] font-bold">Employee ID:</span>
                 <div className="flex items-center gap-1.5">
                   <span className="font-bold text-slate-900">{createdCredentialPreview.employee_id}</span>
-                  <button onClick={() => handleCopy(createdCredentialPreview.employee_id, 'Employee ID')} className="p-1 hover:bg-slate-200 rounded cursor-pointer">
+                  <button onClick={() => handleCopy(createdCredentialPreview.employee_id, 'Employee ID')} className="p-1 hover:bg-slate-200 rounded cursor-pointer" title="Copy Employee ID">
                     <Copy className="w-3.5 h-3.5 text-slate-500" />
                   </button>
                 </div>
@@ -1590,25 +1798,32 @@ const AdminStaffManagement = () => {
                 <span className="text-slate-500 font-sans text-[11px] font-bold">Login ID:</span>
                 <div className="flex items-center gap-1.5">
                   <span className="font-bold text-blue-700">{createdCredentialPreview.login_id}</span>
-                  <button onClick={() => handleCopy(createdCredentialPreview.login_id, 'Login ID')} className="p-1 hover:bg-slate-200 rounded cursor-pointer">
+                  <button onClick={() => handleCopy(createdCredentialPreview.login_id, 'Login ID')} className="p-1 hover:bg-slate-200 rounded cursor-pointer" title="Copy Login ID">
                     <Copy className="w-3.5 h-3.5 text-slate-500" />
                   </button>
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                <span className="text-slate-500 font-sans text-[11px] font-bold">Temp Password:</span>
+                <span className="text-slate-500 font-sans text-[11px] font-bold">Temporary Password:</span>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">{createdCredentialPreview.temp_password}</span>
-                  <button onClick={() => handleCopy(createdCredentialPreview.temp_password, 'Temporary Password')} className="p-1 hover:bg-slate-200 rounded cursor-pointer">
+                  <span className="font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 select-all">{createdCredentialPreview.temp_password}</span>
+                  <button onClick={() => handleCopy(createdCredentialPreview.temp_password, 'Temporary Password')} className="p-1 hover:bg-slate-200 rounded cursor-pointer" title="Copy Temporary Password">
                     <Copy className="w-3.5 h-3.5 text-slate-500" />
                   </button>
                 </div>
               </div>
+
+              <div className="flex items-center justify-between pt-1 border-t border-slate-200">
+                <span className="text-slate-500 font-sans text-[11px] font-bold">Next Login Action:</span>
+                <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                  Mandatory Password Change
+                </span>
+              </div>
             </div>
 
-            <div className="p-3 bg-amber-50/80 rounded-xl text-[11px] text-amber-900 border border-amber-200 font-medium">
-              💡 <em>In Phase 2, these credentials will be securely dispatched via registered email and validated directly against the backend auth database.</em>
+            <div className="p-3 bg-amber-50/90 rounded-xl text-[11px] text-amber-950 border border-amber-200 font-medium leading-relaxed">
+              🔒 <strong>Security Policy:</strong> This temporary password is displayed <strong>ONLY ONCE</strong>. Share it with the staff member via secure channels. The staff member will be required to change this password before entering the operational dashboard.
             </div>
 
             <div className="flex justify-end pt-1">

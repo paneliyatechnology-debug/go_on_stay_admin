@@ -47,7 +47,7 @@ const AdminLogin = () => {
   const [changeLoading, setChangeLoading] = useState(false);
   const [changeErrorMsg, setChangeErrorMsg] = useState('');
 
-  const { login, user, showToast } = useAuth();
+  const { login, user, setUser, showToast } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -206,9 +206,25 @@ const AdminLogin = () => {
         new_password: changeNewPassword,
         confirm_password: changeConfirmPassword,
       });
+
+      // Update current user state and clear must_change_password
+      if (user) {
+        const updated = { ...user, must_change_password: false };
+        if (setUser) setUser(updated);
+        localStorage.setItem('user', JSON.stringify(updated));
+      }
+
       showToast(res.message || 'Password changed successfully! Welcome to your Staff Dashboard.');
       setShowChangePasswordModal(false);
-      navigate(from, { replace: true });
+
+      const isStaff = isStaffUser(user) || user?.isStaff;
+      if (isStaff) {
+        const defTab = getDefaultTabForUser(user);
+        const defSlug = defTab ? TAB_TO_SLUG[defTab] : 'bookings';
+        navigate(`/dashboard/${defSlug}`, { replace: true });
+      } else {
+        navigate(from, { replace: true });
+      }
     } catch (err) {
       const parsed = parseApiError(err, 'Failed to update password. Please verify your current password.');
       setChangeErrorMsg(parsed.message);
@@ -556,20 +572,6 @@ const AdminLogin = () => {
             <form onSubmit={handleChangePasswordSubmit} className="space-y-3.5">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Current / Temporary Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={changeOldPassword}
-                  onChange={(e) => setChangeOldPassword(e.target.value)}
-                  placeholder="e.g. TempPass#987123"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:bg-white focus:border-red-600 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                   New Secure Password
                 </label>
                 <input
@@ -594,9 +596,6 @@ const AdminLogin = () => {
                   placeholder="Re-enter new secure password"
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:bg-white focus:border-red-600 outline-none"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Calls: <code className="bg-slate-100 px-1 py-0.5 rounded font-mono">POST /api/staff/change-password/</code>
-                </p>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
