@@ -12,34 +12,65 @@ import {
   getDefaultTabForUser,
 } from '../utils/permissionUtils';
 
-const AuthContext = createContext(null);
-
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
+const getAdminStoredUser = () => {
+  try {
     const sessionActive = sessionStorage.getItem('session_active');
-    if (!sessionActive) {
-      localStorage.removeItem('user');
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
-      return null;
-    }
+    if (!sessionActive) return null;
     const savedUser = localStorage.getItem('user');
     if (!savedUser) return null;
-    try {
-      const parsed = JSON.parse(savedUser);
-      if (staffPasswordUtils.mustChangePassword(parsed)) {
-        parsed.must_change_password = true;
-      }
-      return parsed;
-    } catch {
-      return null;
+    const parsed = JSON.parse(savedUser);
+    if (staffPasswordUtils && staffPasswordUtils.mustChangePassword(parsed)) {
+      parsed.must_change_password = true;
     }
-  });
-  const [accessToken, setAccessToken] = useState(() => {
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const getAdminStoredToken = () => {
+  try {
     const sessionActive = sessionStorage.getItem('session_active');
     if (!sessionActive) return null;
     return localStorage.getItem('accessToken') || null;
-  });
+  } catch {
+    return null;
+  }
+};
+
+export const createDefaultAdminAuthContext = () => {
+  const storedUser = getAdminStoredUser();
+  return {
+    user: storedUser,
+    setUser: () => {},
+    accessToken: getAdminStoredToken(),
+    loading: false,
+    toast: null,
+    showToast: () => {},
+    login: async () => {},
+    logout: () => {},
+    isAuthenticated: !!storedUser,
+    isAdmin: isAdminUser(storedUser),
+    isStaff: isStaffUser(storedUser),
+    hasPermission: (permKey) => hasPermission(storedUser, permKey),
+    allowedTabs: getAllowedTabs(storedUser),
+    isTabAllowed: (tabId) => isTabAllowed(storedUser, tabId),
+    defaultTab: getDefaultTabForUser(storedUser),
+    userPermissions: getUserPermissions(storedUser),
+    staffAuthService: staffAuthService || {},
+    staffPasswordUtils: staffPasswordUtils || {},
+    changeStaffPassword: staffAuthService?.changePassword || (async () => {}),
+    forgotStaffPassword: staffAuthService?.forgotPassword || (async () => {}),
+    resetStaffPassword: staffAuthService?.resetPassword || (async () => {}),
+    getStaffMe: staffAuthService?.getMe || (async () => {}),
+  };
+};
+
+const AuthContext = createContext(createDefaultAdminAuthContext());
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(getAdminStoredUser);
+  const [accessToken, setAccessToken] = useState(getAdminStoredToken);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
 
@@ -306,7 +337,7 @@ export const AuthProvider = ({ children }) => {
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    return createDefaultAdminAuthContext();
   }
   return context;
 };

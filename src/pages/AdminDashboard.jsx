@@ -215,6 +215,45 @@ const AdminDashboard = () => {
   });
 
   const [selectedUserForRole, setSelectedUserForRole] = useState(null);
+
+  // Lock background scrolling when any modal is open
+  useEffect(() => {
+    const isAnyModalOpen = Boolean(
+      showInitiatePayoutModal ||
+      showDisputeModal ||
+      showStatementModal ||
+      showProviderGuideModal ||
+      selectedMonthAnalytics ||
+      showHotelPayoutModal ||
+      selectedHotelPayoutData ||
+      showEditBankModal ||
+      selectedRefundBooking ||
+      showProcessRefundModal ||
+      showCouponModal ||
+      selectedUserForRole
+    );
+    if (isAnyModalOpen) {
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [
+    showInitiatePayoutModal,
+    showDisputeModal,
+    showStatementModal,
+    showProviderGuideModal,
+    selectedMonthAnalytics,
+    showHotelPayoutModal,
+    selectedHotelPayoutData,
+    showEditBankModal,
+    selectedRefundBooking,
+    showProcessRefundModal,
+    showCouponModal,
+    selectedUserForRole
+  ]);
+
   const [newRoleInput, setNewRoleInput] = useState('HOTEL_OWNER');
   const [userRoleFilter, setUserRoleFilter] = useState('ALL');
   const [hotelStatusFilter, setHotelStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'APPROVED' | 'SUSPENDED'
@@ -762,10 +801,16 @@ const AdminDashboard = () => {
     const actorName = currentUser?.first_name ? `${currentUser.first_name} ${currentUser.last_name || ''}`.trim() : actorRole;
 
     try {
-      await api.patch(`/hotels/${hotelId}/`, {
-        status: 'DELETED',
-        is_approved: false
-      });
+      try {
+        await api.patch(`/hotels/${hotelId}/`, {
+          status: 'DELETED',
+          is_approved: false
+        });
+      } catch (patchErr) {
+        // Fallback: try DELETE if backend endpoint uses standard REST DELETE
+        await api.delete(`/hotels/${hotelId}/`);
+      }
+
       saveDeletedHotelMeta(hotelId, {
         deleted_at: new Date().toISOString(),
         deleted_by: currentUser?.username || currentUser?.email || actorRole,
@@ -776,18 +821,20 @@ const AdminDashboard = () => {
       setDeletedMetaMap(getDeletedHotelsMeta());
       setHotelsList(prev => prev.map(h => h.id === hotelId ? { ...h, status: 'DELETED', is_deleted: true, is_approved: false } : h));
       showToast(`Hotel '${hotelName}' moved to Deleted Hotels Archive. All historical records preserved.`, 'success');
+
+      // Refresh hotel list from backend to update UI
+      try {
+        const res = await api.get('/hotels/?page_size=1000&sort_by=newest');
+        if (res.data) {
+          setHotelsList(res.data.results || res.data || []);
+        }
+      } catch (refreshErr) {
+        console.warn('Post-delete refresh notice:', refreshErr);
+      }
     } catch (err) {
-      console.warn('Soft-delete patch notice (saving audit metadata locally):', err);
-      saveDeletedHotelMeta(hotelId, {
-        deleted_at: new Date().toISOString(),
-        deleted_by: currentUser?.username || currentUser?.email || actorRole,
-        deleted_by_name: actorName,
-        reason: `Administrative Decommission by ${actorRole}`,
-        hotel_snapshot: targetHotel ? { ...targetHotel } : null
-      });
-      setDeletedMetaMap(getDeletedHotelsMeta());
-      setHotelsList(prev => prev.map(h => h.id === hotelId ? { ...h, status: 'DELETED', is_deleted: true, is_approved: false } : h));
-      showToast(`Hotel '${hotelName}' moved to Deleted Hotels Archive. All records preserved.`, 'info');
+      console.error('Failed to decommission hotel:', err);
+      const errorMsg = err?.response?.data?.detail || err?.response?.data?.message || err?.message || 'Server error';
+      showToast(`Failed to decommission hotel '${hotelName}': ${errorMsg}`, 'error');
     }
   };
 
@@ -1711,19 +1758,25 @@ const AdminDashboard = () => {
   };
 
   // Stats calculation
+  const isDeletedHotel = (h) => h.status === 'DELETED' || h.is_deleted === true || Boolean(deletedMetaMap[h.id] || deletedMetaMap[String(h.id)]);
+  const activeHotelsList = hotelsList.filter(h => !isDeletedHotel(h));
+  const activeHotelsCount = activeHotelsList.length;
+
   const isPendingHotel = (h) => {
-    if (h.owner_is_blocked || h.status === 'SUSPENDED') return false;
+    if (isDeletedHotel(h) || h.owner_is_blocked || h.status === 'SUSPENDED') return false;
     return h.status === 'SUBMITTED' || h.status === 'UNDER_REVIEW' || h.status === 'PENDING' || (!h.is_approved && h.status !== 'APPROVED' && h.status !== 'REJECTED');
   };
   const isApprovedHotel = (h) => {
-    if (h.owner_is_blocked || h.status === 'SUSPENDED') return false;
+    if (isDeletedHotel(h) || h.owner_is_blocked || h.status === 'SUSPENDED') return false;
     return !isPendingHotel(h) && (h.status === 'APPROVED' || (h.is_approved && h.status !== 'REJECTED'));
   };
 
   const capturedPayments = paymentsList.filter((p) => p.status === 'CAPTURED');
   const totalRevenue = capturedPayments.reduce((acc, p) => acc + parseFloat(p.amount || 0), 0);
-  const approvedHotelsCount = hotelsList.filter(isApprovedHotel).length;
-  const pendingHotelsCount = hotelsList.filter(isPendingHotel).length;
+  const approvedHotelsCount = activeHotelsList.filter(isApprovedHotel).length;
+  const pendingHotelsCount = activeHotelsList.filter(isPendingHotel).length;
+  const suspendedHotelsCount = activeHotelsList.filter(h => h.status === 'SUSPENDED' || h.status === 'REJECTED' || h.owner_is_blocked).length;
+  const deletedHotelsCount = hotelsList.filter(isDeletedHotel).length + Object.keys(deletedMetaMap).filter(id => !hotelsList.some(h => String(h.id) === String(id))).length;
   const confirmedBookings = bookingsList.filter((b) => b.booking_status === 'CONFIRMED' || b.booking_status === 'CHECKED_IN');
   const confirmedBookingsCount = confirmedBookings.length;
   const totalOwnersCount = usersList.filter(u => u.role === 'HOTEL_OWNER').length;
@@ -1857,11 +1910,6 @@ const AdminDashboard = () => {
     if (userRoleFilter === 'STAFF_ADMIN') return ['ADMIN', 'SUPER_ADMIN', 'HOTEL_STAFF'].includes(u.role);
     return true;
   });
-  const isDeletedHotel = (h) => h.status === 'DELETED' || h.is_deleted === true || Boolean(deletedMetaMap[h.id]);
-  const activeHotelsList = hotelsList.filter(h => !isDeletedHotel(h));
-  const activeHotelsCount = activeHotelsList.length;
-  const deletedHotelsCount = hotelsList.filter(isDeletedHotel).length + Object.keys(deletedMetaMap).filter(id => !hotelsList.some(h => String(h.id) === String(id))).length;
-  const suspendedHotelsCount = activeHotelsList.filter(h => h.status === 'SUSPENDED' || h.status === 'REJECTED' || h.owner_is_blocked).length;
 
   const filteredHotels = activeHotelsList.filter(h => {
     if (q) {
@@ -1914,9 +1962,19 @@ const AdminDashboard = () => {
   });
   const filteredCoupons = couponsList.filter(c => !q || c.code?.toLowerCase().includes(q));
 
+  // Filter out decommissioned / deleted hotels from Settlements & Escrow view
+  const activeHotelsSummary = React.useMemo(() => {
+    return hotelsSummary.filter(h => {
+      const isTrackedDeleted = Boolean(deletedMetaMap[h.hotel_id] || deletedMetaMap[String(h.hotel_id)]);
+      const hotelInList = hotelsList.find(hl => String(hl.id) === String(h.hotel_id));
+      const isDeletedInList = hotelInList ? (hotelInList.status === 'DELETED' || hotelInList.is_deleted === true) : false;
+      return !isTrackedDeleted && !isDeletedInList;
+    });
+  }, [hotelsSummary, deletedMetaMap, hotelsList]);
+
   // Current Selected Hotel in Hotel-Wise Mode
-  const currentSelectedHotel = hotelsSummary.find(h => h.hotel_id?.toString() === selectedHotelId?.toString()) ||
-    (hotelsSummary.length > 0 ? hotelsSummary[0] : null);
+  const currentSelectedHotel = activeHotelsSummary.find(h => h.hotel_id?.toString() === selectedHotelId?.toString()) ||
+    (activeHotelsSummary.length > 0 ? activeHotelsSummary[0] : null);
 
   // Settlements scoped to the currently selected hotel (before status filtering)
   const hotelScopedSettlements = settlementsList.filter(s => {
@@ -2488,7 +2546,7 @@ const AdminDashboard = () => {
                   </div>
                 </div>
                 <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {hotelsList.length}
+                  {activeHotelsCount}
                 </h3>
                 <div className="mt-2 text-xs">
                   <span className="text-slate-900 font-bold text-[11px]">
@@ -2696,59 +2754,6 @@ const AdminDashboard = () => {
                   </div>
                 </div>
 
-              </div>
-            </div>
-
-            {/* Quick Master Shortcuts */}
-            <div className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-4 shadow-xs">
-              <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#D4AF37]" /> Super Admin Master Operations
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <button
-                  onClick={() => handleSelectTab('HOTELS')}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-amber-400 hover:bg-amber-50/30 text-left transition-all group cursor-pointer shadow-xs"
-                >
-                  <div className="flex items-center justify-between font-extrabold text-xs text-slate-800 group-hover:text-amber-700 mb-1">
-                    <span>Review Pending Hotels</span>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-[#D4AF37] group-hover:translate-x-1 transition-all" />
-                  </div>
-                  <p className="text-[11px] text-slate-900 font-semibold">{pendingHotelsCount} Hotels awaiting verification</p>
-                </button>
-
-                <button
-                  onClick={() => handleSelectTab('USERS')}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-amber-400 hover:bg-amber-50/30 text-left transition-all group cursor-pointer shadow-xs"
-                >
-                  <div className="flex items-center justify-between font-extrabold text-xs text-slate-800 group-hover:text-amber-700 mb-1">
-                    <span>Manage User Roles & Access</span>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-[#D4AF37] group-hover:translate-x-1 transition-all" />
-                  </div>
-                  <p className="text-[11px] text-slate-900 font-semibold">Assign Owner/Admin roles & block accounts</p>
-                </button>
-
-                <button
-                  onClick={() => { handleSelectTab('COUPONS'); setShowCouponModal(true); }}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-amber-400 hover:bg-amber-50/30 text-left transition-all group cursor-pointer shadow-xs"
-                >
-                  <div className="flex items-center justify-between font-extrabold text-xs text-slate-800 group-hover:text-amber-700 mb-1">
-                    <span>Create Discount Coupon</span>
-                    <Plus className="w-4 h-4 text-[#D4AF37]" />
-                  </div>
-                  <p className="text-[11px] text-slate-900 font-semibold">Issue promo codes for booking discounts</p>
-                </button>
-
-                <button
-                  onClick={() => handleSelectTab('SETTLEMENTS')}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-amber-400 hover:bg-amber-50/30 text-left transition-all group cursor-pointer shadow-xs"
-                >
-                  <div className="flex items-center justify-between font-extrabold text-xs text-slate-800 group-hover:text-amber-700 mb-1">
-                    <span>Host Escrow & Payouts</span>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-[#D4AF37] group-hover:translate-x-1 transition-all" />
-                  </div>
-                  <p className="text-[11px] text-slate-900 font-semibold">Inspect 7-day matured funds & payouts</p>
-                </button>
               </div>
             </div>
 
@@ -3682,8 +3687,8 @@ const AdminDashboard = () => {
                     }}
                     className="py-2 px-3.5 rounded-xl text-xs font-extrabold bg-slate-50 border border-slate-300 text-slate-900 focus:outline-none focus:border-red-600 focus:bg-white shadow-2xs cursor-pointer min-w-[280px]"
                   >
-                    <option value="ALL">🏨 All Hotel Properties ({hotelsSummary.length} Hotels)</option>
-                    {hotelsSummary.map((h) => (
+                    <option value="ALL">🏨 All Hotel Properties ({activeHotelsSummary.length} Hotels)</option>
+                    {activeHotelsSummary.map((h) => (
                       <option key={h.hotel_id} value={h.hotel_id.toString()}>
                         🏨 {h.hotel_name} ({h.total_bookings} stays • ₹{h.total_net.toFixed(2)})
                       </option>
@@ -3694,7 +3699,7 @@ const AdminDashboard = () => {
 
               {/* Quick Hotel Property Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 w-full">
-                {[...hotelsSummary].sort((a, b) => (parseFloat(b.total_eligible || 0) - parseFloat(a.total_eligible || 0))).map((h) => {
+                {[...activeHotelsSummary].sort((a, b) => (parseFloat(b.total_eligible || 0) - parseFloat(a.total_eligible || 0))).map((h) => {
                   const isSelected = selectedHotelId === h.hotel_id.toString();
                   const hasEligible = parseFloat(h.total_eligible || 0) > 0;
                   return (
@@ -3800,7 +3805,7 @@ const AdminDashboard = () => {
                   <p className="text-xs text-slate-300">
                     Ready for Bank Disbursal: <strong className="text-emerald-400 font-mono font-black text-base">₹{currentSettlementTotalEligible.toFixed(2)}</strong>
                     <span className="text-slate-900 font-bold ml-2">
-                      ({currentSettlementEligibleBookings.length} booking(s) ready across {selectedHotelId === 'ALL' ? (hotelsSummary.filter(h => h.total_eligible > 0).length || 1) : 1} hotel properties)
+                      ({currentSettlementEligibleBookings.length} booking(s) ready across {selectedHotelId === 'ALL' ? (activeHotelsSummary.filter(h => h.total_eligible > 0).length || 1) : 1} hotel properties)
                     </span>
                   </p>
                   {currentHotelPayoutAccount?.destination_summary ? (
@@ -4419,7 +4424,7 @@ const AdminDashboard = () => {
                   </tbody>
 
                   {/* Totals Summary Footer Row */}
-                  <tfoot className="bg-slate-100/95 border-t-2 border-slate-300 font-black text-slate-900 text-xs">
+                  <tfoot className="sticky bottom-0 z-20 bg-slate-100/95 border-t-2 border-slate-300 font-black text-slate-900 text-xs shadow-md backdrop-blur-xs">
                     <tr>
                       <td colSpan="4" className="p-4 text-slate-700 uppercase tracking-wider">
                         {settlementViewMode === 'HOTEL_WISE' && currentSelectedHotel ? (
@@ -6737,82 +6742,136 @@ const AdminDashboard = () => {
 
             {/* Bookings Table */}
             <div className="flex-1 overflow-auto border border-slate-200 rounded-2xl min-h-[220px]">
-              <table className="w-full text-left text-xs whitespace-nowrap">
-                <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200 sticky top-0 z-10 shadow-2xs">
-                  <tr>
-                    <th className="p-3">Booking ID</th>
-                    <th className="p-3">Guest Details</th>
-                    <th className="p-3">Hotel Property</th>
-                    <th className="p-3">Stay Dates</th>
-                    <th className="p-3">Total Amount</th>
-                    <th className="p-3">Booking Status</th>
-                    <th className="p-3">Payment Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-normal text-black">
-                  {selectedMonthAnalytics.bookings.length === 0 ? (
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs whitespace-nowrap">
+                  <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200 sticky top-0 z-10 shadow-2xs">
                     <tr>
-                      <td colSpan="7" className="p-12 text-center text-slate-500">
-                        <CalendarCheck className="w-10 h-10 text-slate-300 mx-auto mb-2 opacity-60" />
-                        <p className="font-bold text-sm text-slate-700">No Orders in {selectedMonthAnalytics.month}</p>
-                        <p className="text-xs text-slate-400 mt-0.5">There were no customer reservations recorded during this month.</p>
-                      </td>
+                      <th className="p-3">Booking ID</th>
+                      <th className="p-3">Guest Details</th>
+                      <th className="p-3">Hotel Property</th>
+                      <th className="p-3">Stay Dates</th>
+                      <th className="p-3">Total Amount</th>
+                      <th className="p-3">Booking Status</th>
+                      <th className="p-3">Payment Status</th>
                     </tr>
-                  ) : (
-                    selectedMonthAnalytics.bookings.map((b) => (
-                      <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-3 font-mono">
-                          <div className="font-normal text-black text-xs">#{b.id}</div>
-                          {b.booking_id && <div className="text-[10px] text-slate-600 font-mono mt-0.5">{b.booking_id}</div>}
-                        </td>
-                        <td className="p-3">
-                          <div className="font-normal text-black">{b.guest_name || b.customer_name || 'Guest'}</div>
-                          {b.guest_phone && (
-                            <div className="text-[10px] text-slate-600 font-mono">
-                              📞 {b.guest_phone}
-                            </div>
-                          )}
-                          {b.guest_email && <div className="text-[10px] text-slate-500 mt-0.5">{b.guest_email}</div>}
-                        </td>
-                        <td className="p-3">
-                          <div className="font-normal text-black">{b.hotel_details?.name || b.hotel_name || `Hotel #${b.hotel}`}</div>
-                          <div className="text-[10px] text-slate-600 mt-0.5">
-                            {b.room_details?.title || 'Room'} {b.room_number ? `• Unit: ${b.room_number}` : ''}
-                          </div>
-                        </td>
-                        <td className="p-3 text-black font-normal whitespace-nowrap text-xs">
-                          {formatDisplayDate(b.check_in)} <span className="text-slate-400">→</span> {formatDisplayDate(b.check_out)}
-                        </td>
-                        <td className="p-3 font-normal text-black font-mono">
-                          ₹{parseFloat(b.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                            b.booking_status === 'CONFIRMED' || b.booking_status === 'CHECKED_OUT' || b.booking_status === 'CHECKED_IN'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : b.booking_status === 'CANCELLED'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}>
-                            {b.booking_status}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                            b.payment_status === 'CONFIRMED' || b.payment_status === 'PAID'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : b.payment_status === 'REFUNDED'
-                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                              : 'bg-amber-50 text-amber-700 border border-amber-200'
-                          }`}>
-                            {b.payment_status}
-                          </span>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-normal text-black">
+                    {selectedMonthAnalytics.bookings.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" className="p-12 text-center text-slate-500">
+                          <CalendarCheck className="w-10 h-10 text-slate-300 mx-auto mb-2 opacity-60" />
+                          <p className="font-bold text-sm text-slate-700">No Orders in {selectedMonthAnalytics.month}</p>
+                          <p className="text-xs text-slate-400 mt-0.5">There were no customer reservations recorded during this month.</p>
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      selectedMonthAnalytics.bookings.map((b) => (
+                        <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="p-3 font-mono">
+                            <div className="font-normal text-black text-xs">#{b.id}</div>
+                            {b.booking_id && <div className="text-[10px] text-slate-600 font-mono mt-0.5">{b.booking_id}</div>}
+                          </td>
+                          <td className="p-3">
+                            <div className="font-normal text-black">{b.guest_name || b.customer_name || 'Guest'}</div>
+                            {b.guest_phone && (
+                              <div className="text-[10px] text-slate-600 font-mono">
+                                📞 {b.guest_phone}
+                              </div>
+                            )}
+                            {b.guest_email && <div className="text-[10px] text-slate-500 mt-0.5">{b.guest_email}</div>}
+                          </td>
+                          <td className="p-3">
+                            <div className="font-normal text-black">{b.hotel_details?.name || b.hotel_name || `Hotel #${b.hotel}`}</div>
+                            <div className="text-[10px] text-slate-600 mt-0.5">
+                              {b.room_details?.title || 'Room'} {b.room_number ? `• Unit: ${b.room_number}` : ''}
+                            </div>
+                          </td>
+                          <td className="p-3 text-black font-normal whitespace-nowrap text-xs">
+                            {formatDisplayDate(b.check_in)} <span className="text-slate-400">→</span> {formatDisplayDate(b.check_out)}
+                          </td>
+                          <td className="p-3 font-normal text-black font-mono">
+                            ₹{parseFloat(b.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                              b.booking_status === 'CONFIRMED' || b.booking_status === 'CHECKED_OUT' || b.booking_status === 'CHECKED_IN'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : b.booking_status === 'CANCELLED'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            }`}>
+                              {b.booking_status}
+                            </span>
+                          </td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                              b.payment_status === 'CONFIRMED' || b.payment_status === 'PAID'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : b.payment_status === 'REFUNDED'
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            }`}>
+                              {b.payment_status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards View (Stacked Vertically without Horizontal Scrolling) */}
+              <div className="block md:hidden divide-y divide-slate-100 p-3 space-y-2.5">
+                {selectedMonthAnalytics.bookings.length === 0 ? (
+                  <div className="p-6 text-center text-slate-500 font-bold">No Orders in {selectedMonthAnalytics.month}</div>
+                ) : (
+                  selectedMonthAnalytics.bookings.map((b) => (
+                    <div key={b.id || b.booking_id} className="p-3.5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-2">
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div>
+                          <span className="font-mono font-bold text-slate-900 text-xs">#{b.id}</span>
+                          {b.booking_id && <span className="block font-mono text-[10px] text-slate-500">{b.booking_id}</span>}
+                        </div>
+                        <span className="font-black text-rose-600 text-sm">₹{parseFloat(b.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                      <div className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 font-medium">Guest:</span>
+                          <span className="font-bold text-slate-900 text-right">{b.guest_name || b.customer_name || 'Guest'}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500 font-medium">Hotel:</span>
+                          <span className="font-extrabold text-slate-900 text-right">{b.hotel_details?.name || b.hotel_name || `Hotel #${b.hotel}`}</span>
+                        </div>
+                        <div className="flex justify-between font-mono text-[11px]">
+                          <span className="text-slate-500 font-sans">Dates:</span>
+                          <span className="text-slate-700">{formatDisplayDate(b.check_in)} → {formatDisplayDate(b.check_out)}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          b.booking_status === 'CONFIRMED' || b.booking_status === 'CHECKED_OUT' || b.booking_status === 'CHECKED_IN'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : b.booking_status === 'CANCELLED'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}>
+                          {b.booking_status}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          b.payment_status === 'CONFIRMED' || b.payment_status === 'PAID'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}>
+                          Pay: {b.payment_status}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
 
             {/* Modal Footer */}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, CheckCheck, Clock, Sparkles, Volume2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { requestFcmToken, onForegroundMessage } from '../services/firebase';
@@ -34,6 +34,65 @@ const getSharedUnreadCount = async () => {
 
 const NotificationBell = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const getNotificationTargetUrl = (n) => {
+    const text = `${n.title || ''} ${n.message || ''}`;
+    
+    // Extract booking ID (matches #KH-2026-19026A or KH-2026-19026A or #98)
+    const bookingMatch = text.match(/#?([A-Za-z]{2,4}-\d{4}-[A-Za-z0-9]+)/i) || text.match(/#([A-Za-z0-9_-]+)/);
+    const bookingId = n.booking_id || n.booking?.booking_id || n.booking?.id || n.data?.booking_id || (bookingMatch ? bookingMatch[1] : null);
+
+    const isPayoutType = 
+      n.notification_type === 'PAYOUT_DUE' ||
+      n.notification_type === 'PAYOUT_DISBURSED' ||
+      n.notification_type === 'PAYOUT_HOLD' ||
+      n.notification_type === 'PAYOUT_RELEASED' ||
+      /payout|escrow|settlement|holding period|matured/i.test(text);
+
+    const isOwnerBookingType = 
+      n.notification_type === 'NEW_BOOKING_OWNER' ||
+      n.notification_type === 'BOOKING_CANCELLED_OWNER' ||
+      (/booking/i.test(text) && /hotel|room|guest|reserved/i.test(text) && (user?.role === 'HOTEL_OWNER' || user?.is_owner));
+
+    const isHotelApprovalType = 
+      n.notification_type === 'HOTEL_APPROVED' ||
+      n.notification_type === 'HOTEL_REJECTED' ||
+      /hotel approved|hotel rejected/i.test(text);
+
+    // 1. Admin Payout Due notification
+    if (n.notification_type === 'PAYOUT_DUE' || (user?.role === 'ADMIN' && isPayoutType)) {
+      return bookingId 
+        ? `/admin/dashboard?tab=SETTLEMENTS&search=${encodeURIComponent(bookingId)}`
+        : '/admin/dashboard?tab=SETTLEMENTS&filter=ELIGIBLE';
+    }
+
+    // 2. Owner Payout / Escrow notification (e.g. Payout Hold Released)
+    if (isPayoutType) {
+      return bookingId 
+        ? `/owner/dashboard/settlements?search=${encodeURIComponent(bookingId)}&highlight=${encodeURIComponent(bookingId)}`
+        : '/owner/dashboard/settlements';
+    }
+
+    // 3. Owner Booking notification (e.g. New Booking, Cancelled)
+    if (isOwnerBookingType) {
+      return bookingId 
+        ? `/owner/dashboard/reservations?search=${encodeURIComponent(bookingId)}&bookingId=${encodeURIComponent(bookingId)}`
+        : '/owner/dashboard/reservations';
+    }
+
+    // 4. Hotel Verification
+    if (isHotelApprovalType) {
+      return '/owner/dashboard/properties';
+    }
+
+    // 5. Customer Booking notifications
+    if (bookingId) {
+      return `/my-bookings?search=${encodeURIComponent(bookingId)}&bookingId=${encodeURIComponent(bookingId)}`;
+    }
+
+    return user?.role === 'HOTEL_OWNER' ? '/owner/dashboard/properties' : '/my-bookings';
+  };
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
@@ -378,7 +437,11 @@ const NotificationBell = () => {
               {notifications.map((n) => (
                 <div
                   key={n.id}
-                  onClick={() => !n.is_read && handleMarkAsRead(n.id)}
+                  onClick={() => {
+                    if (!n.is_read) handleMarkAsRead(n.id);
+                    setIsOpen(false);
+                    navigate(getNotificationTargetUrl(n));
+                  }}
                   className={`p-3 rounded-2xl border transition-all cursor-pointer space-y-1.5 relative ${
                     n.is_read
                       ? 'bg-slate-50/60 border-slate-100 text-slate-600'
@@ -401,14 +464,12 @@ const NotificationBell = () => {
 
                   <div className="flex items-center justify-between pt-1 border-t border-slate-100/80 text-[10px] font-bold text-slate-500">
                     <Link
-                      to={
-                        n.notification_type === 'PAYOUT_DUE'
-                          ? '/admin/dashboard?tab=SETTLEMENTS&filter=ELIGIBLE'
-                          : n.notification_type === 'PAYOUT_DISBURSED' || n.notification_type === 'PAYOUT_HOLD' || n.notification_type === 'NEW_BOOKING_OWNER' || n.notification_type === 'HOTEL_APPROVED' || n.notification_type === 'HOTEL_REJECTED'
-                          ? '/owner/dashboard'
-                          : '/my-bookings'
-                      }
-                      onClick={() => setIsOpen(false)}
+                      to={getNotificationTargetUrl(n)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!n.is_read) handleMarkAsRead(n.id);
+                        setIsOpen(false);
+                      }}
                       className="text-teal-600 font-extrabold hover:underline"
                     >
                       View Details →

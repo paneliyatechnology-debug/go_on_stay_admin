@@ -146,9 +146,12 @@ const DeletedHotelsManagement = ({
   // Calculate historical bookings for a hotel
   const getHotelBookings = (hotelId, hotelName) => {
     return bookingsList.filter(b => {
-      const hid = b.hotel || b.hotel_id || b.hotel_details?.id;
+      const hid = (typeof b.hotel === 'object' && b.hotel !== null)
+        ? b.hotel.id
+        : (b.hotel_id || b.hotel_details?.id || b.hotel);
       if (hid && hotelId && String(hid) === String(hotelId)) return true;
-      if (hotelName && b.hotel_name && b.hotel_name.toLowerCase() === hotelName.toLowerCase()) return true;
+      const bHotelName = b.hotel_name || b.hotel_details?.name || (typeof b.hotel === 'object' ? b.hotel?.name : null);
+      if (hotelName && bHotelName && bHotelName.toLowerCase() === hotelName.toLowerCase()) return true;
       return false;
     });
   };
@@ -169,7 +172,7 @@ const DeletedHotelsManagement = ({
     setLoadingRooms(true);
 
     try {
-      const res = await api.get(`/rooms/hotel/${hotel.id}/`);
+      const res = await api.get(`/rooms/by-hotel/${hotel.id}/`);
       const roomsData = res.data?.results || (Array.isArray(res.data) ? res.data : []);
       setHotelRooms(roomsData);
     } catch (e) {
@@ -333,13 +336,13 @@ const DeletedHotelsManagement = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-900 font-bold uppercase tracking-wider border-b border-slate-200">
               <tr>
-                <th className="p-4">Deleted Property</th>
-                <th className="p-4">Owner Details</th>
-                <th className="p-4">Location</th>
-                <th className="p-4">Deletion Date & Admin</th>
-                <th className="p-4 text-center">Historical Bookings</th>
-                <th className="p-4">Compliance Status</th>
-                <th className="p-4 text-right">Historical Actions</th>
+                <th className="p-4 whitespace-nowrap">Deleted Property</th>
+                <th className="p-4 whitespace-nowrap">Owner Details</th>
+                <th className="p-4 whitespace-nowrap">Location</th>
+                <th className="p-4 whitespace-nowrap">Deletion Date & Admin</th>
+                <th className="p-4 text-center whitespace-nowrap">Historical Bookings</th>
+                <th className="p-4 whitespace-nowrap">Compliance Status</th>
+                <th className="p-4 text-right whitespace-nowrap">Historical Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-normal text-slate-800">
@@ -393,7 +396,7 @@ const DeletedHotelsManagement = ({
                         </div>
                       </td>
 
-                      <td className="p-4">
+                      <td className="p-4 whitespace-nowrap">
                         <div className="font-semibold text-slate-900 flex items-center gap-1">
                           <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           {h.owner_name || 'Owner Profile'}
@@ -411,41 +414,41 @@ const DeletedHotelsManagement = ({
                         )}
                       </td>
 
-                      <td className="p-4">
+                      <td className="p-4 whitespace-nowrap">
                         <div className="font-semibold text-slate-900 flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           {h.city}
                         </div>
                         {h.address && (
-                          <div className="text-[10px] text-slate-500 truncate max-w-[150px] mt-0.5" title={h.address}>
+                          <div className="text-[10px] text-slate-500 truncate max-w-[180px] mt-0.5" title={h.address}>
                             {h.address}
                           </div>
                         )}
                       </td>
 
-                      <td className="p-4">
-                        <div className="font-semibold text-slate-900 flex items-center gap-1">
+                      <td className="p-4 whitespace-nowrap">
+                        <div className="font-semibold text-slate-900 flex items-center gap-1.5 whitespace-nowrap">
                           <Clock className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                          {delDateStr ? formatDisplayDate(delDateStr) : 'Prior session'}
+                          <span className="whitespace-nowrap">{delDateStr ? formatDisplayDate(delDateStr) : 'Prior session'}</span>
                         </div>
-                        <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                        <div className="text-[10px] text-slate-500 mt-0.5 font-mono whitespace-nowrap">
                           By: <span className="text-slate-700 font-semibold">{delMeta.deleted_by || 'Master Admin'}</span>
                         </div>
                       </td>
 
-                      <td className="p-4 text-center">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-amber-50 text-amber-800 border border-amber-200">
-                          <Calendar className="w-3 h-3" />
-                          {hBookings.length} Bookings
+                      <td className="p-4 text-center whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                          <Calendar className="w-3.5 h-3.5 shrink-0" />
+                          <span className="whitespace-nowrap">{hBookings.length} Bookings</span>
                         </span>
                       </td>
 
-                      <td className="p-4">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+                      <td className="p-4 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                           <ShieldAlert className="w-3 h-3 shrink-0" />
                           Deleted (Archived)
                         </span>
-                        <div className="text-[9px] text-emerald-700 font-bold mt-1">
+                        <div className="text-[9px] text-emerald-700 font-bold mt-1 whitespace-nowrap">
                           ✓ Legal Retention Active
                         </div>
                       </td>

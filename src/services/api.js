@@ -1,9 +1,14 @@
 import axios from 'axios';
 
 const getBaseApiUrl = () => {
+  const envBaseUrl = import.meta.env.VITE_API_BASE_URL;
+  if (envBaseUrl && typeof envBaseUrl === 'string' && envBaseUrl.trim() !== '') {
+    return envBaseUrl.replace(/\/$/, '');
+  }
   const envUrl = import.meta.env.VITE_API_URL;
-  if (envUrl && !envUrl.includes('192.168.1.114') && !envUrl.includes('192.168.1.8')) {
-    return `${envUrl.replace(/\/$/, '')}/api`;
+  if (envUrl && typeof envUrl === 'string' && envUrl.trim() !== '') {
+    const cleanUrl = envUrl.replace(/\/$/, '');
+    return cleanUrl.endsWith('/api') ? cleanUrl : `${cleanUrl}/api`;
   }
   if (typeof window !== 'undefined' && window.location.hostname) {
     const host = window.location.hostname;
