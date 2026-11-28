@@ -41,9 +41,41 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Interceptor to handle token refresh on 401 and Server Offline
+// Lightweight TTL cache for static metadata endpoints
+const staticTtlCache = new Map();
+const CACHEABLE_ENDPOINTS = [
+  '/hotels/cities/',
+  '/coupons/',
+  '/payments/settings/',
+  '/platform-settings/',
+  '/api/staff/departments/',
+  '/api/staff/dashboard-metrics/',
+  '/notifications/unread-count/'
+];
+const DEFAULT_TTL_MS = 25000; // 25 seconds
+
+export const clearApiCache = (pattern) => {
+  if (!pattern) {
+    staticTtlCache.clear();
+    return;
+  }
+  for (const key of staticTtlCache.keys()) {
+    if (key.includes(pattern)) {
+      staticTtlCache.delete(key);
+    }
+  }
+};
+
+// Interceptor to handle token refresh on 401, Server Offline, and cache invalidation on mutations
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Invalidate static metadata cache on successful state mutations
+    const method = response.config?.method?.toLowerCase();
+    if (['post', 'put', 'patch', 'delete'].includes(method)) {
+      clearApiCache();
+    }
+    return response;
+  },
   async (error) => {
     // Detect if Backend Server is completely OFF / Unreachable (Network Error / Connection Refused)
     const isNetworkError = !error.response && (error.code === 'ERR_NETWORK' || error.message?.includes('Network Error'));
@@ -85,6 +117,55 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// In-flight GET request deduplication map
+const inFlightGetRequests = new Map();
+const originalGet = api.get.bind(api);
+
+/**
+ * Enhanced GET with in-flight deduplication and lightweight TTL caching
+ */
+api.get = function (url, config = {}) {
+  if (config.skipDedupe) {
+    return originalGet(url, config);
+  }
+
+  const serializedParams = config.params ? JSON.stringify(config.params) : '';
+  const requestKey = `${url}::${serializedParams}`;
+
+  // Check TTL cache for static metadata endpoints
+  const isCacheable = !config.skipCache && CACHEABLE_ENDPOINTS.some(ep => url.includes(ep));
+  if (isCacheable) {
+    const cached = staticTtlCache.get(requestKey);
+    if (cached && (Date.now() - cached.timestamp < DEFAULT_TTL_MS)) {
+      return Promise.resolve({ ...cached.response, data: JSON.parse(JSON.stringify(cached.response.data)) });
+    }
+  }
+
+  if (inFlightGetRequests.has(requestKey)) {
+    return inFlightGetRequests.get(requestKey);
+  }
+
+  const promise = originalGet(url, config)
+    .then((res) => {
+      if (isCacheable && res && res.status >= 200 && res.status < 300) {
+        staticTtlCache.set(requestKey, {
+          timestamp: Date.now(),
+          response: res
+        });
+      }
+      return res;
+    })
+    .finally(() => {
+      // Retain in-flight deduplication promise for 1200ms to eliminate rapid burst duplicate GETs
+      setTimeout(() => {
+        inFlightGetRequests.delete(requestKey);
+      }, 1200);
+    });
+
+  inFlightGetRequests.set(requestKey, promise);
+  return promise;
+};
 
 export default api;
 

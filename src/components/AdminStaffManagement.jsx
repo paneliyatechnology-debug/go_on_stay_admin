@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Users, UserPlus, Shield, ShieldCheck, KeyRound, Copy, Check, Eye, EyeOff,
   Edit2, Trash2, RotateCcw, AlertCircle, CheckCircle2, XCircle, Search, Filter,
@@ -203,8 +203,12 @@ const AdminStaffManagement = () => {
   const [createdCredentialPreview, setCreatedCredentialPreview] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
 
+  const isFetchingStaffRef = useRef(false);
+
   // Load Real Staff from Backend API: GET /api/staff/?department=...&status=...&search=...
   const loadStaff = async () => {
+    if (isFetchingStaffRef.current) return;
+    isFetchingStaffRef.current = true;
     setLoading(true);
     try {
       const res = await adminStaffService.getStaffList({
@@ -271,6 +275,7 @@ const AdminStaffManagement = () => {
     } catch (err) {
       console.warn('Backend staff load notice (using current roster):', err);
     } finally {
+      isFetchingStaffRef.current = false;
       setLoading(false);
     }
   };
@@ -301,10 +306,15 @@ const AdminStaffManagement = () => {
     }
   };
 
+  // Load departments & metrics once on mount
   useEffect(() => {
-    loadStaff();
     loadDepartments();
     loadDashboardMetrics();
+  }, []);
+
+  // Filter & paginate staff list on criteria change
+  useEffect(() => {
+    loadStaff();
   }, [departmentFilter, statusFilter, searchQuery, currentPage]);
 
   // Live Department Staff Count Resolver
@@ -903,14 +913,13 @@ const AdminStaffManagement = () => {
                 <th className="p-4">Designation</th>
                 <th className="p-4">Contact Info</th>
                 <th className="p-4">Status</th>
-                <th className="p-4">Password Status</th>
                 <th className="p-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-semibold">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="p-12 text-center text-slate-400">
+                  <td colSpan="8" className="p-12 text-center text-slate-400">
                     <Users className="w-8 h-8 mx-auto mb-2 opacity-40" />
                     <p className="text-sm font-bold text-slate-600">No staff accounts found.</p>
                     <p className="text-xs text-slate-400 mt-1">Try adjusting your search query or department filter.</p>
@@ -973,26 +982,6 @@ const AdminStaffManagement = () => {
                           <span className={`w-1.5 h-1.5 rounded-full ${staff.status === 'ACTIVE' ? 'bg-emerald-500 animate-pulse' : staff.status === 'SUSPENDED' ? 'bg-rose-500' : 'bg-slate-400'}`}></span>
                           {staff.status}
                         </span>
-                      </td>
-
-                      <td className="p-4">
-                        {staff.must_change_password ? (
-                          <span 
-                            className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border-amber-200 shadow-xs"
-                            title="First-time login or admin reset: Mandatory password change required"
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span>
-                            ⏳ Change Pending
-                          </span>
-                        ) : (
-                          <span 
-                            className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border-emerald-200"
-                            title="Permanent personal password configured"
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            ✅ Password Active
-                          </span>
-                        )}
                       </td>
 
                       <td className="p-4 text-right">
@@ -1131,18 +1120,6 @@ const AdminStaffManagement = () => {
                     <div className="flex justify-between">
                       <span className="text-slate-500 font-medium">Email:</span>
                       <span className="text-slate-700 text-xs truncate max-w-[200px]">{staff.email}</span>
-                    </div>
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-slate-500 font-medium">Password Status:</span>
-                      {staff.must_change_password ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 bg-amber-50 text-amber-700 border-amber-200">
-                          ⏳ Change Pending
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border-emerald-200">
-                          ✅ Active
-                        </span>
-                      )}
                     </div>
                   </div>
 
@@ -1461,18 +1438,6 @@ const AdminStaffManagement = () => {
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Created On</span>
                   <span className="text-slate-700">{formatDisplayDate(selectedStaff.created_at)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Password Status</span>
-                  {selectedStaff.must_change_password ? (
-                    <span className="text-amber-600 font-bold inline-flex items-center gap-1">
-                      ⏳ First Change Pending
-                    </span>
-                  ) : (
-                    <span className="text-emerald-600 font-bold inline-flex items-center gap-1">
-                      ✅ Password Active
-                    </span>
-                  )}
                 </div>
                 <div className="col-span-2">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Last Activity / Login</span>

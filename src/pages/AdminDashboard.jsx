@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { cleanTemporaryUrlParams } from '../utils/urlManager';
 import {
   Users, Building2, BedDouble, CalendarCheck, IndianRupee, TrendingUp, BarChart3, Award, Percent,
   ShieldCheck, Lock, Unlock, CheckCircle, CheckCircle2, XCircle, Search, RefreshCw, CreditCard, RotateCcw,
@@ -73,9 +74,11 @@ const SLUG_TO_TAB = {
 
 const AdminDashboard = () => {
   const { showToast, user: currentUser } = useAuth();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const { subTab } = useParams();
   const navigate = useNavigate();
+
+  const [extractedUrlParams] = useState(() => cleanTemporaryUrlParams());
 
   const [usersList, setUsersList] = useState([]);
   const [hotelsList, setHotelsList] = useState([]);
@@ -161,12 +164,20 @@ const AdminDashboard = () => {
 
   // Pagination States (Strict 10 items per page)
   const [adminHotelsPage, setAdminHotelsPage] = useState(1);
+  const [hotelsTotalCount, setHotelsTotalCount] = useState(0);
   const [adminUsersPage, setAdminUsersPage] = useState(1);
+  const [usersTotalCount, setUsersTotalCount] = useState(0);
+  const [isBackendUsersPaginated, setIsBackendUsersPaginated] = useState(false);
+  const [loadingUsers, setLoadingUsers] = useState(false);
   const [adminBookingsPage, setAdminBookingsPage] = useState(1);
+  const [bookingsTotalCount, setBookingsTotalCount] = useState(0);
   const [adminSettlementsPage, setAdminSettlementsPage] = useState(1);
   const [adminRefundsPage, setAdminRefundsPage] = useState(1);
+  const [refundsTotalCount, setRefundsTotalCount] = useState(0);
   const [adminPaymentsPage, setAdminPaymentsPage] = useState(1);
+  const [paymentsTotalCount, setPaymentsTotalCount] = useState(0);
   const [adminCouponsPage, setAdminCouponsPage] = useState(1);
+  const [couponsTotalCount, setCouponsTotalCount] = useState(0);
 
   // Dynamic RBAC Tabs Initialization
   const [activeTab, setActiveTab] = useState(() => {
@@ -223,35 +234,33 @@ const AdminDashboard = () => {
       showDisputeModal ||
       showStatementModal ||
       showProviderGuideModal ||
-      selectedMonthAnalytics ||
       showHotelPayoutModal ||
-      selectedHotelPayoutData ||
       showEditBankModal ||
-      selectedRefundBooking ||
       showProcessRefundModal ||
       showCouponModal ||
-      selectedUserForRole
+      selectedUserForRole ||
+      Boolean(selectedMonthAnalytics)
     );
+    if (typeof document === 'undefined') return;
     if (isAnyModalOpen) {
-      const originalOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
+    } else {
+      document.body.style.overflow = '';
     }
+    return () => {
+      document.body.style.overflow = '';
+    };
   }, [
     showInitiatePayoutModal,
     showDisputeModal,
     showStatementModal,
     showProviderGuideModal,
-    selectedMonthAnalytics,
     showHotelPayoutModal,
-    selectedHotelPayoutData,
     showEditBankModal,
-    selectedRefundBooking,
     showProcessRefundModal,
     showCouponModal,
-    selectedUserForRole
+    selectedUserForRole,
+    selectedMonthAnalytics
   ]);
 
   const [newRoleInput, setNewRoleInput] = useState('HOTEL_OWNER');
@@ -290,11 +299,184 @@ const AdminDashboard = () => {
     setAdminPaymentsPage(1);
   }, [searchQuery, paymentViewFilter, paymentStatusFilter]);
 
-  useEffect(() => {
-    fetchAdminData();
-  }, [currentUser]);
+  // Dedicated Users & Roles Search & Pagination Integration
+  const usersAbortControllerRef = useRef(null);
 
-  const fetchAdminData = async () => {
+  const fetchAdminUsers = async (search = '', role = userRoleFilter, page = adminUsersPage) => {
+    if (usersAbortControllerRef.current) {
+      usersAbortControllerRef.current.abort();
+    }
+    usersAbortControllerRef.current = new AbortController();
+
+    setLoadingUsers(true);
+    try {
+      const params = new URLSearchParams();
+      const cleanSearch = (search || '').trim();
+      if (cleanSearch) {
+        params.append('search', cleanSearch);
+      }
+      if (role && role !== 'ALL' && role !== 'BLOCKED') {
+        params.append('role', role);
+      }
+      params.append('page', (page || 1).toString());
+      params.append('page_size', '10');
+
+      const url = `/users/all/?${params.toString()}`;
+      const res = await api.get(url, { signal: usersAbortControllerRef.current.signal });
+
+      const isPaginated = !Array.isArray(res.data) && Array.isArray(res.data?.results);
+      setIsBackendUsersPaginated(isPaginated);
+
+      const raw = isPaginated ? res.data.results : (Array.isArray(res.data) ? res.data : []);
+      setUsersList(raw);
+      setUsersTotalCount(res.data?.count ?? raw.length);
+    } catch (err) {
+      if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED' && err.message !== 'canceled') {
+        console.warn('Failed to fetch admin users:', err);
+      }
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const prevUsersSearchRef = useRef(searchQuery);
+  const prevUsersRoleRef = useRef(userRoleFilter);
+
+  useEffect(() => {
+    if (activeTab !== 'USERS') return;
+
+    const searchChanged = prevUsersSearchRef.current !== searchQuery;
+    const roleChanged = prevUsersRoleRef.current !== userRoleFilter;
+    prevUsersSearchRef.current = searchQuery;
+    prevUsersRoleRef.current = userRoleFilter;
+
+    // Reset pagination to page 1 when search keyword or role filter changes
+    if (searchChanged || roleChanged) {
+      if (adminUsersPage !== 1) {
+        setAdminUsersPage(1);
+        return;
+      }
+    }
+
+    const delay = searchChanged ? 400 : 0;
+    const timer = setTimeout(() => {
+      fetchAdminUsers(searchQuery, userRoleFilter, adminUsersPage);
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, userRoleFilter, adminUsersPage, activeTab]);
+
+  // Dedicated Search & Pagination Integration for Hotels
+  const fetchAdminHotels = async (search = searchQuery, page = adminHotelsPage) => {
+    try {
+      const params = new URLSearchParams();
+      params.append('page', (page || 1).toString());
+      params.append('page_size', '10');
+      params.append('sort_by', 'newest');
+      const cleanSearch = (search || '').trim();
+      if (cleanSearch) params.append('search', cleanSearch);
+      const res = await api.get(`/hotels/?${params.toString()}`);
+      const raw = res.data?.results || res.data || [];
+      setHotelsList(raw);
+      if (res.data?.count !== undefined) setHotelsTotalCount(res.data.count);
+    } catch (err) {
+      console.warn('Failed to fetch admin hotels:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'HOTELS') return;
+    const timer = setTimeout(() => {
+      fetchAdminHotels(searchQuery, adminHotelsPage);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, adminHotelsPage, activeTab]);
+
+  // Dedicated Search & Pagination Integration for Bookings
+  const fetchAdminBookings = async (search = searchQuery, page = adminBookingsPage) => {
+    try {
+      const params = new URLSearchParams();
+      params.append('page', (page || 1).toString());
+      params.append('page_size', '10');
+      const cleanSearch = (search || '').trim();
+      if (cleanSearch) params.append('search', cleanSearch);
+      const res = await api.get(`/bookings/?${params.toString()}`);
+      const raw = res.data?.results || res.data || [];
+      setBookingsList(raw);
+      if (res.data?.count !== undefined) setBookingsTotalCount(res.data.count);
+    } catch (err) {
+      console.warn('Failed to fetch admin bookings:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'BOOKINGS') return;
+    const timer = setTimeout(() => {
+      fetchAdminBookings(searchQuery, adminBookingsPage);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, adminBookingsPage, activeTab]);
+
+  // Dedicated Search & Pagination Integration for Payments
+  const fetchAdminPayments = async (search = searchQuery, page = adminPaymentsPage) => {
+    try {
+      const params = new URLSearchParams();
+      params.append('page', (page || 1).toString());
+      params.append('page_size', '10');
+      const cleanSearch = (search || '').trim();
+      if (cleanSearch) params.append('search', cleanSearch);
+      const res = await api.get(`/payments/admin/all/?${params.toString()}`);
+      const raw = res.data?.results || res.data || [];
+      setPaymentsList(raw);
+      if (res.data?.count !== undefined) setPaymentsTotalCount(res.data.count);
+    } catch (err) {
+      console.warn('Failed to fetch admin payments:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'PAYMENTS') return;
+    const timer = setTimeout(() => {
+      fetchAdminPayments(searchQuery, adminPaymentsPage);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, adminPaymentsPage, activeTab]);
+
+  // Dedicated Pagination Integration for Coupons
+  const fetchAdminCoupons = async (page = adminCouponsPage) => {
+    try {
+      const res = await api.get(`/coupons/?page=${page || 1}&page_size=10`);
+      const raw = res.data?.results || res.data || [];
+      setCouponsList(raw);
+      if (res.data?.count !== undefined) setCouponsTotalCount(res.data.count);
+    } catch (err) {
+      console.warn('Failed to fetch admin coupons:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'COUPONS') return;
+    fetchAdminCoupons(adminCouponsPage);
+  }, [adminCouponsPage, activeTab]);
+
+  const hasMountedFetchRef = useRef(false);
+  const isFetchingAdminDataRef = useRef(false);
+  const lastAdminDataFetchTimeRef = useRef(0);
+
+  useEffect(() => {
+    if (hasMountedFetchRef.current) return;
+    hasMountedFetchRef.current = true;
+    fetchAdminData();
+  }, []);
+
+  const fetchAdminData = async (force = false) => {
+    const now = Date.now();
+    // Guard against duplicate execution: drop call if already in-flight or if triggered within 3s without manual force
+    if (isFetchingAdminDataRef.current) return;
+    if (!force && now - lastAdminDataFetchTimeRef.current < 3000) return;
+
+    isFetchingAdminDataRef.current = true;
+    lastAdminDataFetchTimeRef.current = now;
     setLoading(true);
     try {
       if (isStaffUser(currentUser)) {
@@ -304,17 +486,20 @@ const AdminDashboard = () => {
 
         if (perms.has('can_view_bookings')) {
           staffTasks.push(
-            api.get('/bookings/?page_size=1000').then((res) => {
+            api.get('/bookings/?page=1&page_size=10').then((res) => {
               const raw = res.data.results || res.data || [];
               setBookingsList(raw);
+              if (res.data?.count !== undefined) setBookingsTotalCount(res.data.count);
             }).catch((err) => console.warn('Staff bookings fetch notice:', err))
           );
         }
 
         if (perms.has('can_verify_hotels') || currentUser?.department_code === 'HOTEL_VERIFICATION' || currentUser?.department === 'HOTEL_VERIFICATION') {
           staffTasks.push(
-            api.get('/hotels/?page_size=1000&sort_by=newest').then((res) => {
-              setHotelsList(res.data.results || res.data || []);
+            api.get('/hotels/?page=1&page_size=10&sort_by=newest').then((res) => {
+              const raw = res.data.results || res.data || [];
+              setHotelsList(raw);
+              if (res.data?.count !== undefined) setHotelsTotalCount(res.data.count);
             }).catch((err) => console.warn('Staff hotels fetch notice:', err))
           );
         }
@@ -337,8 +522,10 @@ const AdminDashboard = () => {
           );
 
           staffTasks.push(
-            api.get('/payments/admin/all/?page_size=1000').then((res) => {
-              setPaymentsList(res.data.results || res.data || []);
+            api.get('/payments/admin/all/?page=1&page_size=10').then((res) => {
+              const raw = res.data.results || res.data || [];
+              setPaymentsList(raw);
+              if (res.data?.count !== undefined) setPaymentsTotalCount(res.data.count);
             }).catch((err) => console.warn('Staff payments fetch notice:', err))
           );
         }
@@ -356,18 +543,27 @@ const AdminDashboard = () => {
           usersRes, hotelsRes, bookingsRes, paymentsRes, couponsRes,
           settlementsRes, providerRes, settingsRes
         ] = await Promise.allSettled([
-          api.get('/users/all/'),
-        api.get('/hotels/?page_size=1000&sort_by=newest'),
-        api.get('/bookings/?page_size=1000'),
-        api.get('/payments/admin/all/?page_size=1000'),
-        api.get('/coupons/'),
-        api.get('/payments/settlements/'),
-        api.get('/payments/admin/provider-setup-status/'),
-        api.get('/payments/settings/')
-      ]);
+          api.get('/users/all/?page=1&page_size=10'),
+          api.get('/hotels/?page=1&page_size=10&sort_by=newest'),
+          api.get('/bookings/?page=1&page_size=10'),
+          api.get('/payments/admin/all/?page=1&page_size=10'),
+          api.get('/coupons/?page=1&page_size=10'),
+          api.get('/payments/settlements/'),
+          api.get('/payments/admin/provider-setup-status/'),
+          api.get('/payments/settings/')
+        ]);
 
-      if (usersRes.status === 'fulfilled') setUsersList(usersRes.value.data.results || usersRes.value.data);
-      if (hotelsRes.status === 'fulfilled') setHotelsList(hotelsRes.value.data.results || hotelsRes.value.data);
+        if (usersRes.status === 'fulfilled') {
+          const raw = usersRes.value.data.results || usersRes.value.data || [];
+          setUsersList(raw);
+          setUsersTotalCount(usersRes.value.data?.count ?? raw.length);
+          setIsBackendUsersPaginated(!Array.isArray(usersRes.value.data) && Array.isArray(usersRes.value.data?.results));
+        }
+        if (hotelsRes.status === 'fulfilled') {
+          const raw = hotelsRes.value.data.results || hotelsRes.value.data || [];
+          setHotelsList(raw);
+          if (hotelsRes.value.data?.count !== undefined) setHotelsTotalCount(hotelsRes.value.data.count);
+        }
 
       let rawBookings = bookingsRes.status === 'fulfilled' ? (bookingsRes.value.data.results || bookingsRes.value.data || []) : [];
       let rawSettlements = settlementsRes.status === 'fulfilled' ? (settlementsRes.value.data?.results || []) : [];
@@ -412,9 +608,18 @@ const AdminDashboard = () => {
       }
 
       setBookingsList(rawBookings);
+      if (bookingsRes.value?.data?.count !== undefined) setBookingsTotalCount(bookingsRes.value.data.count);
       setSettlementsList(rawSettlements);
-      if (paymentsRes.status === 'fulfilled') setPaymentsList(paymentsRes.value.data.results || paymentsRes.value.data);
-      if (couponsRes.status === 'fulfilled') setCouponsList(couponsRes.value.data.results || couponsRes.value.data);
+      if (paymentsRes.status === 'fulfilled') {
+        const rawP = paymentsRes.value.data.results || paymentsRes.value.data || [];
+        setPaymentsList(rawP);
+        if (paymentsRes.value.data?.count !== undefined) setPaymentsTotalCount(paymentsRes.value.data.count);
+      }
+      if (couponsRes.status === 'fulfilled') {
+        const rawC = couponsRes.value.data.results || couponsRes.value.data || [];
+        setCouponsList(rawC);
+        if (couponsRes.value.data?.count !== undefined) setCouponsTotalCount(couponsRes.value.data.count);
+      }
 
       if (settlementsRes.status === 'fulfilled') {
         const sData = settlementsRes.value.data;
@@ -460,6 +665,7 @@ const AdminDashboard = () => {
       console.error('Failed to load admin data:', err);
       showToast('Failed to load admin records.', 'error');
     } finally {
+      isFetchingAdminDataRef.current = false;
       setLoading(false);
     }
   };
@@ -468,7 +674,7 @@ const AdminDashboard = () => {
     if (syncingHeaderData) return;
     setSyncingHeaderData(true);
     try {
-      await fetchAdminData();
+      await fetchAdminData(true);
       showToast('Live database records & payments synced successfully!', 'success');
     } catch (err) {
       console.error('Failed to sync live data:', err);
@@ -1223,7 +1429,7 @@ const AdminDashboard = () => {
       }
     }
 
-    return 'PENDING';
+    return 'APPROVED';
   };
 
   const handleAdminExecuteRefund = async () => {
@@ -1245,17 +1451,7 @@ const AdminDashboard = () => {
       return;
     }
 
-    // Strict Hotel Owner Approval check
-    const ownerStatus = checkOwnerApprovalStatus(selectedRefundBooking);
-    if (ownerStatus === 'REJECTED') {
-      showToast('⚠️ Hotel owner has rejected this customer cancellation. Super Admin cannot process refund for rejected cancellations.', 'error');
-      return;
-    }
-    if (ownerStatus !== 'APPROVED') {
-      showToast('⚠️ Hotel owner must approve this customer cancellation before Super Admin can process the refund.', 'warning');
-      return;
-    }
-
+    // Direct Super Admin execution - Owner approval is not required for platform admin refunds
     setProcessingAdminRefund(true);
     setLastPayoutResult(null);
     const actualBookingDbId = selectedRefundBooking.id || selectedRefundBooking.booking_id;
@@ -1448,9 +1644,11 @@ const AdminDashboard = () => {
   };
 
   // API 7 Helper: Re-fetch refund records with status and refund_mode filters
-  const fetchAdminRefundsApi = async (statusFilter = refundFilterStatus, modeFilter = refundModeFilter) => {
+  const fetchAdminRefundsApi = async (statusFilter = refundFilterStatus, modeFilter = refundModeFilter, page = adminRefundsPage) => {
     try {
       const refundQueryParams = new URLSearchParams();
+      refundQueryParams.append('page', (page || 1).toString());
+      refundQueryParams.append('page_size', '10');
       if (statusFilter && statusFilter !== 'ALL') {
         refundQueryParams.append('status', statusFilter);
       }
@@ -1460,6 +1658,9 @@ const AdminDashboard = () => {
       const aRefundsRes = await api.get(`/payments/admin/refunds/?${refundQueryParams.toString()}`);
       const rResults = aRefundsRes.data?.results || (Array.isArray(aRefundsRes.data) ? aRefundsRes.data : []);
       setAdminRefundsApiList(rResults);
+      if (aRefundsRes.data?.count !== undefined) {
+        setRefundsTotalCount(aRefundsRes.data.count);
+      }
     } catch (aRefErr) {
       console.warn('API 7 /payments/admin/refunds/ notice:', aRefErr);
     }
@@ -1686,8 +1887,8 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    const tabParam = searchParams.get('tab');
-    const filterParam = searchParams.get('filter');
+    const tabParam = location.state?.tab || extractedUrlParams.tab;
+    const filterParam = location.state?.filter || extractedUrlParams.filter;
     if (tabParam && tabParam.toUpperCase() === 'SETTLEMENTS') {
       if (filterParam && filterParam.toUpperCase() === 'ELIGIBLE') {
         handleGoToEligiblePayouts();
@@ -1695,7 +1896,7 @@ const AdminDashboard = () => {
         handleSelectTab('SETTLEMENTS');
       }
     }
-  }, [searchParams, hotelsSummary.length]);
+  }, [hotelsSummary.length]);
 
   const handleExportCSV = () => {
     try {
@@ -1723,8 +1924,8 @@ const AdminDashboard = () => {
         });
       } else if (activeTab === 'USERS') {
         csvContent += 'User ID,Username,Email,First Name,Last Name,Role,Status,Phone\n';
-        usersList.forEach(u => {
-          csvContent += `"${u.id}","${u.username}","${u.email}","${u.first_name || ''}","${u.last_name || ''}","${u.role}","${u.is_blocked ? 'Blocked' : 'Active'}","${u.phone_number || ''}"\n`;
+        regularUsersList.forEach(u => {
+          csvContent += `"${u.id}","${u.username}","${u.email}","${u.first_name || ''}","${u.last_name || ''}","${u.role || 'CUSTOMER'}","${u.is_blocked ? 'Blocked' : 'Active'}","${u.phone_number || ''}"\n`;
         });
       } else if (activeTab === 'REFUNDS') {
         csvContent += 'Booking ID,Customer Name,Hotel Name,Total Amount,Cancellation Fee,Refund Amount,Refund Method,Masked Account,IFSC,Owner Approval,Refund Status\n';
@@ -1779,7 +1980,16 @@ const AdminDashboard = () => {
   const deletedHotelsCount = hotelsList.filter(isDeletedHotel).length + Object.keys(deletedMetaMap).filter(id => !hotelsList.some(h => String(h.id) === String(id))).length;
   const confirmedBookings = bookingsList.filter((b) => b.booking_status === 'CONFIRMED' || b.booking_status === 'CHECKED_IN');
   const confirmedBookingsCount = confirmedBookings.length;
-  const totalOwnersCount = usersList.filter(u => u.role === 'HOTEL_OWNER').length;
+  // Only Customers and Hotel Owners belong in Users & Roles. Staff members belong exclusively to Staff Management.
+  const regularUsersList = React.useMemo(() => {
+    return usersList.filter(u => {
+      if (isStaffUser(u) || isAdminUser(u)) return false;
+      const role = u.role || 'CUSTOMER';
+      return role === 'CUSTOMER' || role === 'HOTEL_OWNER';
+    });
+  }, [usersList]);
+
+  const totalOwnersCount = regularUsersList.filter(u => u.role === 'HOTEL_OWNER').length;
 
   // Luxury Hotel Performance & Monthly Trajectory Data
   const [hoveredBarIndex, setHoveredBarIndex] = useState(null);
@@ -1901,15 +2111,22 @@ const AdminDashboard = () => {
   }, [paymentsList, paymentViewFilter, paymentStatusFilter, q]);
 
   const filteredPayments = processedPayments;
-  const filteredUsers = usersList.filter(u => {
-    const matchesSearch = !q || u.username?.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q) || u.first_name?.toLowerCase().includes(q) || u.last_name?.toLowerCase().includes(q) || u.role?.toLowerCase().includes(q) || u.phone_number?.includes(q);
-    if (!matchesSearch) return false;
-    if (userRoleFilter === 'HOTEL_OWNER') return u.role === 'HOTEL_OWNER';
-    if (userRoleFilter === 'CUSTOMER') return u.role === 'CUSTOMER';
-    if (userRoleFilter === 'BLOCKED') return u.is_blocked;
-    if (userRoleFilter === 'STAFF_ADMIN') return ['ADMIN', 'SUPER_ADMIN', 'HOTEL_STAFF'].includes(u.role);
-    return true;
-  });
+  const filteredUsers = React.useMemo(() => {
+    return regularUsersList.filter(u => {
+      if (userRoleFilter === 'HOTEL_OWNER') return u.role === 'HOTEL_OWNER';
+      if (userRoleFilter === 'CUSTOMER') return u.role === 'CUSTOMER' || !u.role;
+      if (userRoleFilter === 'BLOCKED') return u.is_blocked;
+      return true;
+    });
+  }, [regularUsersList, userRoleFilter]);
+
+  const displayedUsers = React.useMemo(() => {
+    if (isBackendUsersPaginated) {
+      return filteredUsers;
+    }
+    const start = (adminUsersPage - 1) * 10;
+    return filteredUsers.slice(start, start + 10);
+  }, [filteredUsers, adminUsersPage, isBackendUsersPaginated]);
 
   const filteredHotels = activeHotelsList.filter(h => {
     if (q) {
@@ -2278,7 +2495,7 @@ const AdminDashboard = () => {
       title: 'Main Dashboard',
       icon: Activity,
       items: [
-        { id: 'OVERVIEW', label: 'Executive Overview', icon: Activity, badge: null },
+        { id: 'OVERVIEW', label: 'Overview', icon: Activity, badge: null },
       ]
     },
     {
@@ -2286,9 +2503,9 @@ const AdminDashboard = () => {
       title: 'Property & Operations',
       icon: Building2,
       items: [
-        { id: 'HOTELS', label: 'Hotels & Properties', icon: Building2, badge: null },
-        { id: 'DELETED_HOTELS', label: 'Deleted Hotels (Archive)', icon: Archive, badge: deletedHotelsCount > 0 ? deletedHotelsCount : null },
-        { id: 'BOOKINGS', label: 'Reservations & Stays', icon: CalendarCheck, badge: null },
+        { id: 'HOTELS', label: 'Hotels', icon: Building2, badge: null },
+        { id: 'DELETED_HOTELS', label: 'Deleted Hotels', icon: Archive, badge: null },
+        { id: 'BOOKINGS', label: 'Reservations', icon: CalendarCheck, badge: null },
         { id: 'TICKETS', label: 'Support Tickets', icon: MessageSquare, badge: null },
       ]
     },
@@ -2298,7 +2515,7 @@ const AdminDashboard = () => {
       icon: Users,
       items: [
         { id: 'USERS', label: 'Users & Roles', icon: Users, badge: null },
-        { id: 'STAFF', label: 'Staff Management', icon: ShieldCheck, badge: null },
+        { id: 'STAFF', label: 'Staff', icon: ShieldCheck, badge: null },
       ]
     },
     {
@@ -2306,10 +2523,10 @@ const AdminDashboard = () => {
       title: 'Finance & Escrow',
       icon: IndianRupee,
       items: [
-        { id: 'SETTLEMENTS', label: 'Host Settlements & Escrow', icon: Landmark, badge: null },
-        { id: 'REFUNDS', label: 'Customer Refunds', icon: RotateCcw, badge: null },
-        { id: 'PAYMENTS', label: 'Payments Ledger', icon: CreditCard, badge: null },
-        { id: 'COUPONS', label: 'Promo Coupons', icon: Tag, badge: null },
+        { id: 'SETTLEMENTS', label: 'Settlements & Escrow', icon: Landmark, badge: null },
+        { id: 'REFUNDS', label: 'Refunds', icon: RotateCcw, badge: null },
+        { id: 'PAYMENTS', label: 'Payments', icon: CreditCard, badge: null },
+        { id: 'COUPONS', label: 'Coupons', icon: Tag, badge: null },
       ]
     }
   ];
@@ -2319,18 +2536,23 @@ const AdminDashboard = () => {
     return getFilteredMenuGroups(currentUser, adminMenuGroups);
   }, [currentUser, deletedHotelsCount]);
 
-  const refreshTabData = async (target) => {
+  const loadedTabsTimeRef = useRef(new Map());
+
+  const refreshTabData = async (target, force = false) => {
     if (!isTabAllowed(currentUser, target)) return;
+    const now = Date.now();
+    const lastTime = loadedTabsTimeRef.current.get(target) || 0;
+    // Debounce tab data re-fetching if refreshed within 6 seconds unless forced
+    if (!force && now - lastTime < 6000) return;
+    loadedTabsTimeRef.current.set(target, now);
+
     try {
       if (target === 'HOTELS') {
-        const res = await api.get('/hotels/?page_size=1000&sort_by=newest');
-        setHotelsList(res.data.results || res.data || []);
+        await fetchAdminHotels(searchQuery, adminHotelsPage);
       } else if (target === 'USERS') {
-        const res = await api.get('/users/all/');
-        setUsersList(res.data.results || res.data || []);
+        await fetchAdminUsers(searchQuery, userRoleFilter, adminUsersPage);
       } else if (target === 'BOOKINGS') {
-        const res = await api.get('/bookings/?page_size=1000');
-        setBookingsList(res.data.results || res.data || []);
+        await fetchAdminBookings(searchQuery, adminBookingsPage);
       } else if (target === 'SETTLEMENTS') {
         const res = await api.get('/payments/settlements/');
         setSettlementsList(res.data?.results || []);
@@ -2338,11 +2560,9 @@ const AdminDashboard = () => {
       } else if (target === 'REFUNDS') {
         await fetchAdminRefundsApi();
       } else if (target === 'PAYMENTS') {
-        const res = await api.get('/payments/admin/all/?page_size=1000');
-        setPaymentsList(res.data.results || res.data || []);
+        await fetchAdminPayments(searchQuery, adminPaymentsPage);
       } else if (target === 'COUPONS') {
-        const res = await api.get('/coupons/');
-        setCouponsList(res.data.results || res.data || []);
+        await fetchAdminCoupons(adminCouponsPage);
       } else if (target === 'OVERVIEW') {
         fetchAdminData();
       }
@@ -2592,7 +2812,7 @@ const AdminDashboard = () => {
                   </div>
                 </div>
                 <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {usersList.length.toLocaleString('en-IN')}
+                  {regularUsersList.length.toLocaleString('en-IN')}
                 </h3>
                 <div className="mt-2 text-xs">
                   <span className="text-slate-900 font-bold text-[11px]">
@@ -2830,34 +3050,22 @@ const AdminDashboard = () => {
                 { id: 'PENDING', label: 'Pending Verification', count: pendingHotelsCount, hasPulse: pendingHotelsCount > 0 },
                 { id: 'APPROVED', label: 'Approved & Live', count: approvedHotelsCount },
                 { id: 'SUSPENDED', label: 'Suspended / Blocked', count: suspendedHotelsCount },
-                ...(isAdminUser(currentUser) || isStaffUser(currentUser) ? [{ id: 'DELETED', label: 'Deleted Hotels (Archive)', count: deletedHotelsCount, isDeletedTab: true }] : []),
               ].map(tab => (
                 <button
                   key={tab.id}
-                  onClick={() => {
-                    if (tab.isDeletedTab) {
-                      handleSelectTab('DELETED_HOTELS');
-                    } else {
-                      setHotelStatusFilter(tab.id);
-                    }
-                  }}
+                  onClick={() => setHotelStatusFilter(tab.id)}
                   className={`flex-1 min-w-[150px] px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    (tab.isDeletedTab && activeTab === 'DELETED_HOTELS') || (!tab.isDeletedTab && hotelStatusFilter === tab.id)
+                    hotelStatusFilter === tab.id
                       ? 'bg-gradient-to-r from-[#BF8E36] via-[#D8A74B] to-[#BF8E36] text-slate-950 font-black shadow-md shadow-amber-950/30'
-                      : tab.isDeletedTab
-                        ? 'text-rose-300 hover:text-white hover:bg-rose-500/20 border border-rose-500/30'
-                        : 'text-white hover:text-[#F3E5AB] hover:bg-white/10'
+                      : 'text-white hover:text-[#F3E5AB] hover:bg-white/10'
                   }`}
                 >
                   {tab.hasPulse && (
                     <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping inline-block" />
                   )}
-                  {tab.isDeletedTab && (
-                    <Archive className="w-3.5 h-3.5 shrink-0 text-rose-400" />
-                  )}
-                  <span className={(tab.isDeletedTab && activeTab === 'DELETED_HOTELS') || (!tab.isDeletedTab && hotelStatusFilter === tab.id) ? 'text-slate-950 font-black' : tab.isDeletedTab ? 'text-rose-200 font-bold' : 'text-white font-bold'}>{tab.label}</span>
+                  <span className={hotelStatusFilter === tab.id ? 'text-slate-950 font-black' : 'text-white font-bold'}>{tab.label}</span>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    (tab.isDeletedTab && activeTab === 'DELETED_HOTELS') || (!tab.isDeletedTab && hotelStatusFilter === tab.id) ? 'bg-slate-950 text-white shadow-xs' : tab.isDeletedTab ? 'bg-rose-500/30 text-rose-200' : 'bg-white/20 text-white'
+                    hotelStatusFilter === tab.id ? 'bg-slate-950 text-white shadow-xs' : 'bg-white/20 text-white'
                   }`}>
                     {tab.count}
                   </span>
@@ -2886,7 +3094,7 @@ const AdminDashboard = () => {
                       <td colSpan="7" className="p-8 text-center text-black font-normal">No hotel properties match the search criteria.</td>
                     </tr>
                   ) : (
-                    filteredHotels.slice((adminHotelsPage - 1) * 10, adminHotelsPage * 10).map((h) => (
+                    filteredHotels.map((h) => (
                       <tr key={h.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-4">
                           <div className="font-normal text-black text-sm">{h.name}</div>
@@ -3014,7 +3222,7 @@ const AdminDashboard = () => {
               {filteredHotels.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 font-medium">No hotel properties match the search criteria.</div>
               ) : (
-                filteredHotels.slice((adminHotelsPage - 1) * 10, adminHotelsPage * 10).map((h) => (
+                filteredHotels.map((h) => (
                   <div key={h.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
                     <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                       <div>
@@ -3102,7 +3310,7 @@ const AdminDashboard = () => {
           </div>
           <Pagination
             currentPage={adminHotelsPage}
-            totalItems={filteredHotels.length}
+            totalItems={hotelsTotalCount || filteredHotels.length}
             itemsPerPage={10}
             onPageChange={setAdminHotelsPage}
             color="gold"
@@ -3139,11 +3347,10 @@ const AdminDashboard = () => {
             {/* Role Filter Tabs */}
             <div className="flex flex-wrap items-center gap-2 p-1.5 bg-[#111726] border border-slate-800/90 rounded-2xl w-full shadow-lg">
               {[
-                { id: 'ALL', label: 'All Accounts', count: usersList.length },
-                { id: 'HOTEL_OWNER', label: '🏨 Hotel Owners', count: usersList.filter(u => u.role === 'HOTEL_OWNER').length },
-                { id: 'CUSTOMER', label: '👤 Guests / Customers', count: usersList.filter(u => u.role === 'CUSTOMER').length },
-                { id: 'STAFF_ADMIN', label: '🛡️ Admins & Staff', count: usersList.filter(u => ['ADMIN', 'SUPER_ADMIN', 'HOTEL_STAFF'].includes(u.role)).length },
-                { id: 'BLOCKED', label: '🚫 Blocked Accounts', count: usersList.filter(u => u.is_blocked).length },
+                { id: 'ALL', label: 'All Accounts', count: regularUsersList.length },
+                { id: 'HOTEL_OWNER', label: '🏨 Hotel Owners', count: regularUsersList.filter(u => u.role === 'HOTEL_OWNER').length },
+                { id: 'CUSTOMER', label: '👤 Guests / Customers', count: regularUsersList.filter(u => u.role === 'CUSTOMER' || !u.role).length },
+                { id: 'BLOCKED', label: '🚫 Blocked Accounts', count: regularUsersList.filter(u => u.is_blocked).length },
               ].map(tab => (
                 <button
                   key={tab.id}
@@ -3180,14 +3387,33 @@ const AdminDashboard = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-normal text-black">
-                    {filteredUsers.length === 0 ? (
+                    {loadingUsers ? (
                       <tr>
-                        <td colSpan="7" className="p-8 text-center text-black font-normal">
-                          No user accounts match the selected filter.
+                        <td colSpan="7" className="p-12 text-center text-slate-500 font-semibold">
+                          <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                          Searching user accounts...
+                        </td>
+                      </tr>
+                    ) : displayedUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" className="p-12 text-center text-slate-500 font-semibold">
+                          <Users className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
+                          <p className="text-sm font-bold text-slate-700">
+                            {searchQuery.trim() ? `No users found matching "${searchQuery.trim()}".` : 'No user accounts match the selected filter.'}
+                          </p>
+                          {searchQuery.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery('')}
+                              className="mt-2 text-xs font-bold text-amber-600 hover:text-amber-800 underline cursor-pointer"
+                            >
+                              Clear search & show all users
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ) : (
-                      filteredUsers.slice((adminUsersPage - 1) * 10, adminUsersPage * 10).map((u) => (
+                      displayedUsers.map((u) => (
                         <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="p-4">
                             <div className="font-normal text-black text-sm">{`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username}</div>
@@ -3264,10 +3490,17 @@ const AdminDashboard = () => {
 
               {/* Mobile Cards View */}
               <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
-                {filteredUsers.length === 0 ? (
-                  <div className="p-8 text-center text-slate-500 font-medium">No user accounts match the selected filter.</div>
+                {loadingUsers ? (
+                  <div className="p-8 text-center text-slate-500 font-semibold">
+                    <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                    Searching user accounts...
+                  </div>
+                ) : displayedUsers.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 font-medium">
+                    {searchQuery.trim() ? `No users found matching "${searchQuery.trim()}".` : 'No user accounts match the selected filter.'}
+                  </div>
                 ) : (
-                  filteredUsers.slice((adminUsersPage - 1) * 10, adminUsersPage * 10).map((u) => (
+                  displayedUsers.map((u) => (
                     <div key={u.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
                       <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                         <div>
@@ -3353,7 +3586,7 @@ const AdminDashboard = () => {
               </div>
               <Pagination
                 currentPage={adminUsersPage}
-                totalItems={filteredUsers.length}
+                totalItems={isBackendUsersPaginated ? usersTotalCount : (userRoleFilter === 'BLOCKED' ? regularUsersList.filter(u => u.is_blocked).length : regularUsersList.length)}
                 itemsPerPage={10}
                 onPageChange={setAdminUsersPage}
                 color="gold"
@@ -3386,7 +3619,7 @@ const AdminDashboard = () => {
                       <td colSpan="7" className="p-8 text-center text-black font-normal">No reservations found.</td>
                     </tr>
                   ) : (
-                    filteredBookings.slice((adminBookingsPage - 1) * 10, adminBookingsPage * 10).map((b) => (
+                    filteredBookings.map((b) => (
                       <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-4 font-mono text-sm">
                           <div className="font-normal text-black text-sm">#{b.id}</div>
@@ -3444,7 +3677,7 @@ const AdminDashboard = () => {
               {filteredBookings.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 font-medium">No reservations found.</div>
               ) : (
-                filteredBookings.slice((adminBookingsPage - 1) * 10, adminBookingsPage * 10).map((b) => (
+                filteredBookings.map((b) => (
                   <div key={b.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
                     <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                       <div>
@@ -3510,7 +3743,7 @@ const AdminDashboard = () => {
             </div>
             <Pagination
               currentPage={adminBookingsPage}
-              totalItems={filteredBookings.length}
+              totalItems={bookingsTotalCount || filteredBookings.length}
               itemsPerPage={10}
               onPageChange={setAdminBookingsPage}
               color="gold"
@@ -4347,28 +4580,15 @@ const AdminDashboard = () => {
                                       );
                                     }
 
-                                    if (canDisburseRefund) {
-                                      return (
-                                        <button
-                                          type="button"
-                                          disabled={processingAdminRefund}
-                                          onClick={() => handleOpenPayoutRefundForEarning(earning)}
-                                          className="py-1 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-[11px] transition-all shadow-xs inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                                          title="Process Customer Refund via Razorpay"
-                                        >
-                                          <RotateCcw className="w-3 h-3" /> Process Refund
-                                        </button>
-                                      );
-                                    }
-
                                     return (
                                       <button
                                         type="button"
-                                        disabled
-                                        className="py-1 px-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-900 font-black text-[10px] inline-flex items-center gap-1 cursor-not-allowed select-none whitespace-nowrap"
-                                        title="Awaiting Hotel Owner approval before Super Admin can disburse refund."
+                                        disabled={processingAdminRefund}
+                                        onClick={() => handleOpenPayoutRefundForEarning(earning)}
+                                        className="py-1 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-[11px] transition-all shadow-xs inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                        title="Process Customer Refund via Razorpay"
                                       >
-                                        <Clock className="w-3 h-3 text-amber-500" /> Awaiting Owner Approval
+                                        <RotateCcw className="w-3 h-3" /> Process Refund
                                       </button>
                                     );
                                   })()
@@ -4527,28 +4747,16 @@ const AdminDashboard = () => {
                               );
                             }
 
-                            if (canDisburseStay) {
-                              return (
-                                <button
-                                  type="button"
-                                  disabled={processingAdminRefund}
-                                  onClick={() => {
-                                    if (cancelledStay) handleOpenPayoutRefundForEarning(cancelledStay);
-                                  }}
-                                  className="py-1.5 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-xs transition-all shadow-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" /> Process Refund
-                                </button>
-                              );
-                            }
                             return (
                               <button
                                 type="button"
-                                disabled
-                                className="py-1.5 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-900 font-black text-xs inline-flex items-center gap-1.5 cursor-not-allowed select-none whitespace-nowrap"
-                                title="Awaiting Hotel Owner approval before Super Admin can disburse refund."
+                                disabled={processingAdminRefund}
+                                onClick={() => {
+                                  if (cancelledStay) handleOpenPayoutRefundForEarning(cancelledStay);
+                                }}
+                                className="py-1.5 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-xs transition-all shadow-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
                               >
-                                <Clock className="w-3.5 h-3.5 text-amber-500" /> Awaiting Owner Approval
+                                <RotateCcw className="w-3.5 h-3.5" /> Process Refund
                               </button>
                             );
                           })()
@@ -4686,7 +4894,7 @@ const AdminDashboard = () => {
 
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
                 <div className="flex items-center justify-between text-slate-900 font-bold mb-2">
-                  <span className="text-xs font-bold uppercase tracking-wider">Awaiting Owner Approval</span>
+                  <span className="text-xs font-bold uppercase tracking-wider">Direct Refund Queue</span>
                   <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
                     <Clock className="w-4 h-4" />
                   </div>
@@ -4698,7 +4906,7 @@ const AdminDashboard = () => {
                   }).length}
                 </div>
                 <p className="text-xs text-blue-700 font-semibold mt-1">
-                  Pending owner verification
+                  Ready for Admin refund
                 </p>
               </div>
 
@@ -4757,7 +4965,7 @@ const AdminDashboard = () => {
                       : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
                   }`}
                 >
-                  Awaiting Owner ({bookingsList.filter(b => {
+                  Direct Refund ({bookingsList.filter(b => {
                     const s = (b.status || b.booking_status || '').toUpperCase();
                     return s === 'CANCEL_REQUESTED' || s === 'CANCELLATION_REQUESTED';
                   }).length})
@@ -4836,7 +5044,7 @@ const AdminDashboard = () => {
                         </td>
                       </tr>
                     ) : (
-                      refundFilteredBookings.slice((adminRefundsPage - 1) * 10, adminRefundsPage * 10).map((b) => {
+                      refundFilteredBookings.map((b) => {
                         const s = (b.status || b.booking_status || '').toUpperCase();
                         const p = (b.payment_status || '').toUpperCase();
                         const r = (b.refund_status || '').toUpperCase();
@@ -4847,13 +5055,13 @@ const AdminDashboard = () => {
                         const ownerApproval = checkOwnerApprovalStatus(b);
                         const isOwnerApproved = ownerApproval === 'APPROVED' || b.owner_approval_status === 'APPROVED' || b.cancellation_breakdown?.owner_approval?.status === 'APPROVED';
                         const isOwnerRejected = ownerApproval === 'REJECTED' || b.owner_approval_status === 'REJECTED' || b.cancellation_breakdown?.owner_approval?.status === 'REJECTED';
-                        const isAwaitingOwner = !isRefunded && !isProcessing && !isOwnerApproved && !isOwnerRejected;
+                        const isAwaitingOwner = false;
 
                         const grossAmt = parseFloat(b.total_amount || b.total_price || 0);
                         const refundAmt = parseFloat(b.refund_amount !== undefined ? b.refund_amount : (b.cancellation_quote?.refund_amount || (grossAmt * 0.9)));
                         const feeAmt = parseFloat(b.cancellation_fee !== undefined ? b.cancellation_fee : (b.cancellation_quote?.cancellation_fee || (grossAmt - refundAmt)));
                         const refDetails = resolveCustomerRefundDetails(b);
-                        const canProcess = isOwnerApproved && !isRefunded && !isProcessing;
+                        const canProcess = !isRefunded && !isProcessing;
 
                         return (
                           <tr key={b.id} className="hover:bg-slate-50/80 transition-colors whitespace-nowrap">
@@ -4912,13 +5120,9 @@ const AdminDashboard = () => {
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-red-50 text-red-700 border border-red-200">
                                   <XCircle className="w-3 h-3" /> Owner Rejected
                                 </span>
-                              ) : isAwaitingOwner ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                                  <Clock className="w-3 h-3 text-amber-600" /> ⏳ Awaiting Hotel Owner
-                                </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-700">
-                                  Direct Request
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                                  <ShieldCheck className="w-3 h-3 text-blue-600" /> Direct Admin Action
                                 </span>
                               )}
                             </td>
@@ -5021,7 +5225,7 @@ const AdminDashboard = () => {
                                   title="Hotel owner must approve this cancellation request before Super Admin can disburse the refund."
                                 >
                                   <Clock className="w-3.5 h-3.5 text-amber-600" />
-                                  <span>Awaiting Owner Approval</span>
+                                  <span>Direct Refund Queue</span>
                                 </button>
                               )}
                             </td>
@@ -5038,7 +5242,7 @@ const AdminDashboard = () => {
                 {refundFilteredBookings.length === 0 ? (
                   <div className="p-8 text-center text-slate-500 font-bold">No Cancellation or Refund Records Found</div>
                 ) : (
-                  refundFilteredBookings.slice((adminRefundsPage - 1) * 10, adminRefundsPage * 10).map((b) => {
+                  refundFilteredBookings.map((b) => {
                     const grossAmt = parseFloat(b.total_amount || b.total_price || 0);
                     const refundAmt = parseFloat(b.refund_amount !== undefined ? b.refund_amount : (b.cancellation_quote?.refund_amount || (grossAmt * 0.9)));
                     const refDetails = resolveCustomerRefundDetails(b);
@@ -5099,7 +5303,7 @@ const AdminDashboard = () => {
               </div>
               <Pagination
                 currentPage={adminRefundsPage}
-                totalItems={refundFilteredBookings.length}
+                totalItems={refundsTotalCount || refundFilteredBookings.length}
                 itemsPerPage={10}
                 onPageChange={setAdminRefundsPage}
                 color="gold"
@@ -5163,7 +5367,7 @@ const AdminDashboard = () => {
                         <td colSpan="8" className="p-8 text-center text-black font-normal">No payment records matching the selected filter.</td>
                       </tr>
                     ) : (
-                      filteredPayments.slice((adminPaymentsPage - 1) * 10, adminPaymentsPage * 10).map((p) => {
+                      filteredPayments.map((p) => {
                         const isCaptured = p.status === 'CAPTURED';
                         const isFailed = p.status === 'FAILED';
                         const isRefunded = p.status === 'REFUNDED' || p.status === 'PARTIALLY_REFUNDED';
@@ -5245,7 +5449,7 @@ const AdminDashboard = () => {
                 {filteredPayments.length === 0 ? (
                   <div className="p-8 text-center text-slate-500 font-medium">No payment records matching the selected filter.</div>
                 ) : (
-                  filteredPayments.slice((adminPaymentsPage - 1) * 10, adminPaymentsPage * 10).map((p) => {
+                  filteredPayments.map((p) => {
                     const isCaptured = p.status === 'CAPTURED';
                     return (
                       <div key={p.id} className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
@@ -5300,7 +5504,7 @@ const AdminDashboard = () => {
               </div>
               <Pagination
                 currentPage={adminPaymentsPage}
-                totalItems={filteredPayments.length}
+                totalItems={paymentsTotalCount || filteredPayments.length}
                 itemsPerPage={10}
                 onPageChange={setAdminPaymentsPage}
                 color="gold"
@@ -5345,7 +5549,7 @@ const AdminDashboard = () => {
                       <td colSpan="7" className="p-8 text-center text-black font-normal">No promotional coupons created yet. Click 'Create Promo Coupon' above.</td>
                     </tr>
                   ) : (
-                    filteredCoupons.slice((adminCouponsPage - 1) * 10, adminCouponsPage * 10).map((c) => (
+                    filteredCoupons.map((c) => (
                       <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-4 font-mono font-normal text-black text-sm flex items-center gap-1.5">
                           <Tag className="w-4 h-4 text-slate-600" /> {c.code}
@@ -5377,7 +5581,7 @@ const AdminDashboard = () => {
             </div>
             <Pagination
               currentPage={adminCouponsPage}
-              totalItems={filteredCoupons.length}
+              totalItems={couponsTotalCount || filteredCoupons.length}
               itemsPerPage={10}
               onPageChange={setAdminCouponsPage}
               color="rose"
@@ -6455,7 +6659,10 @@ const AdminDashboard = () => {
 
               <button
                 type="button"
-                onClick={() => setShowProcessRefundModal(false)}
+                onClick={() => {
+                  setShowProcessRefundModal(false);
+                  setSelectedRefundBooking(null);
+                }}
                 className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center text-sm font-bold cursor-pointer"
               >
                 ×
@@ -6661,7 +6868,10 @@ const AdminDashboard = () => {
                     <button
                       type="button"
                       disabled={processingAdminRefund}
-                      onClick={() => setShowProcessRefundModal(false)}
+                      onClick={() => {
+                        setShowProcessRefundModal(false);
+                        setSelectedRefundBooking(null);
+                      }}
                       className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-900 font-black text-xs transition-colors cursor-pointer"
                     >
                       Cancel
