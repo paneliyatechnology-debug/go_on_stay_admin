@@ -306,7 +306,8 @@ const AdminDashboard = () => {
     if (usersAbortControllerRef.current) {
       usersAbortControllerRef.current.abort();
     }
-    usersAbortControllerRef.current = new AbortController();
+    const controller = new AbortController();
+    usersAbortControllerRef.current = controller;
 
     setLoadingUsers(true);
     try {
@@ -322,7 +323,7 @@ const AdminDashboard = () => {
       params.append('page_size', '10');
 
       const url = `/users/all/?${params.toString()}`;
-      const res = await api.get(url, { signal: usersAbortControllerRef.current.signal });
+      const res = await api.get(url, { signal: controller.signal });
 
       const isPaginated = !Array.isArray(res.data) && Array.isArray(res.data?.results);
       setIsBackendUsersPaginated(isPaginated);
@@ -335,7 +336,9 @@ const AdminDashboard = () => {
         console.warn('Failed to fetch admin users:', err);
       }
     } finally {
-      setLoadingUsers(false);
+      if (usersAbortControllerRef.current === controller) {
+        setLoadingUsers(false);
+      }
     }
   };
 
@@ -358,7 +361,20 @@ const AdminDashboard = () => {
       }
     }
 
-    const delay = searchChanged ? 400 : 0;
+    // Reuse fresh initial boot data immediately without duplicate reload
+    if (
+      !searchChanged &&
+      !roleChanged &&
+      !searchQuery.trim() &&
+      userRoleFilter === 'ALL' &&
+      adminUsersPage === 1 &&
+      usersList.length > 0 &&
+      Date.now() - lastAdminDataFetchTimeRef.current < 15000
+    ) {
+      return;
+    }
+
+    const delay = searchChanged ? 350 : 0;
     const timer = setTimeout(() => {
       fetchAdminUsers(searchQuery, userRoleFilter, adminUsersPage);
     }, delay);
@@ -367,7 +383,16 @@ const AdminDashboard = () => {
   }, [searchQuery, userRoleFilter, adminUsersPage, activeTab]);
 
   // Dedicated Search & Pagination Integration for Hotels
+  const hotelsAbortControllerRef = useRef(null);
+  const prevHotelsSearchRef = useRef(searchQuery);
+
   const fetchAdminHotels = async (search = searchQuery, page = adminHotelsPage) => {
+    if (hotelsAbortControllerRef.current) {
+      hotelsAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    hotelsAbortControllerRef.current = controller;
+
     try {
       const params = new URLSearchParams();
       params.append('page', (page || 1).toString());
@@ -375,70 +400,136 @@ const AdminDashboard = () => {
       params.append('sort_by', 'newest');
       const cleanSearch = (search || '').trim();
       if (cleanSearch) params.append('search', cleanSearch);
-      const res = await api.get(`/hotels/?${params.toString()}`);
+      const res = await api.get(`/hotels/?${params.toString()}`, { signal: controller.signal });
       const raw = res.data?.results || res.data || [];
       setHotelsList(raw);
       if (res.data?.count !== undefined) setHotelsTotalCount(res.data.count);
     } catch (err) {
-      console.warn('Failed to fetch admin hotels:', err);
+      if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED' && err.message !== 'canceled') {
+        console.warn('Failed to fetch admin hotels:', err);
+      }
     }
   };
 
   useEffect(() => {
     if (activeTab !== 'HOTELS') return;
+    const searchChanged = prevHotelsSearchRef.current !== searchQuery;
+    prevHotelsSearchRef.current = searchQuery;
+
+    if (
+      !searchChanged &&
+      !searchQuery.trim() &&
+      adminHotelsPage === 1 &&
+      hotelsList.length > 0 &&
+      Date.now() - lastAdminDataFetchTimeRef.current < 15000
+    ) {
+      return;
+    }
+
+    const delay = searchChanged ? 350 : 0;
     const timer = setTimeout(() => {
       fetchAdminHotels(searchQuery, adminHotelsPage);
-    }, 300);
+    }, delay);
     return () => clearTimeout(timer);
   }, [searchQuery, adminHotelsPage, activeTab]);
 
   // Dedicated Search & Pagination Integration for Bookings
+  const bookingsAbortControllerRef = useRef(null);
+  const prevBookingsSearchRef = useRef(searchQuery);
+
   const fetchAdminBookings = async (search = searchQuery, page = adminBookingsPage) => {
+    if (bookingsAbortControllerRef.current) {
+      bookingsAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    bookingsAbortControllerRef.current = controller;
+
     try {
       const params = new URLSearchParams();
       params.append('page', (page || 1).toString());
       params.append('page_size', '10');
       const cleanSearch = (search || '').trim();
       if (cleanSearch) params.append('search', cleanSearch);
-      const res = await api.get(`/bookings/?${params.toString()}`);
+      const res = await api.get(`/bookings/?${params.toString()}`, { signal: controller.signal });
       const raw = res.data?.results || res.data || [];
       setBookingsList(raw);
       if (res.data?.count !== undefined) setBookingsTotalCount(res.data.count);
     } catch (err) {
-      console.warn('Failed to fetch admin bookings:', err);
+      if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED' && err.message !== 'canceled') {
+        console.warn('Failed to fetch admin bookings:', err);
+      }
     }
   };
 
   useEffect(() => {
     if (activeTab !== 'BOOKINGS') return;
+    const searchChanged = prevBookingsSearchRef.current !== searchQuery;
+    prevBookingsSearchRef.current = searchQuery;
+
+    if (
+      !searchChanged &&
+      !searchQuery.trim() &&
+      adminBookingsPage === 1 &&
+      bookingsList.length > 0 &&
+      Date.now() - lastAdminDataFetchTimeRef.current < 15000
+    ) {
+      return;
+    }
+
+    const delay = searchChanged ? 350 : 0;
     const timer = setTimeout(() => {
       fetchAdminBookings(searchQuery, adminBookingsPage);
-    }, 300);
+    }, delay);
     return () => clearTimeout(timer);
   }, [searchQuery, adminBookingsPage, activeTab]);
 
   // Dedicated Search & Pagination Integration for Payments
+  const paymentsAbortControllerRef = useRef(null);
+  const prevPaymentsSearchRef = useRef(searchQuery);
+
   const fetchAdminPayments = async (search = searchQuery, page = adminPaymentsPage) => {
+    if (paymentsAbortControllerRef.current) {
+      paymentsAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    paymentsAbortControllerRef.current = controller;
+
     try {
       const params = new URLSearchParams();
       params.append('page', (page || 1).toString());
       params.append('page_size', '10');
       const cleanSearch = (search || '').trim();
       if (cleanSearch) params.append('search', cleanSearch);
-      const res = await api.get(`/payments/admin/all/?${params.toString()}`);
+      const res = await api.get(`/payments/admin/all/?${params.toString()}`, { signal: controller.signal });
       const raw = res.data?.results || res.data || [];
       setPaymentsList(raw);
       if (res.data?.count !== undefined) setPaymentsTotalCount(res.data.count);
     } catch (err) {
-      console.warn('Failed to fetch admin payments:', err);
+      if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED' && err.message !== 'canceled') {
+        console.warn('Failed to fetch admin payments:', err);
+      }
     }
   };
 
   useEffect(() => {
     if (activeTab !== 'PAYMENTS') return;
+    const searchChanged = prevPaymentsSearchRef.current !== searchQuery;
+    prevPaymentsSearchRef.current = searchQuery;
+
+    if (
+      !searchChanged &&
+      !searchQuery.trim() &&
+      adminPaymentsPage === 1 &&
+      paymentsList.length > 0 &&
+      Date.now() - lastAdminDataFetchTimeRef.current < 15000
+    ) {
+      return;
+    }
+
+    const delay = searchChanged ? 350 : 0;
     const timer = setTimeout(() => {
       fetchAdminPayments(searchQuery, adminPaymentsPage);
-    }, 300);
+    }, delay);
     return () => clearTimeout(timer);
   }, [searchQuery, adminPaymentsPage, activeTab]);
 
@@ -456,6 +547,13 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     if (activeTab !== 'COUPONS') return;
+    if (
+      adminCouponsPage === 1 &&
+      couponsList.length > 0 &&
+      Date.now() - lastAdminDataFetchTimeRef.current < 15000
+    ) {
+      return;
+    }
     fetchAdminCoupons(adminCouponsPage);
   }, [adminCouponsPage, activeTab]);
 
@@ -2576,7 +2674,10 @@ const AdminDashboard = () => {
     if (filter !== undefined && filter !== null) {
       setSearchQuery(filter);
     }
-    refreshTabData(tabId);
+    // Tabs with dedicated useEffect auto-loaders fetch cleanly on activeTab change without double-firing/aborting
+    if (!['USERS', 'HOTELS', 'BOOKINGS', 'PAYMENTS', 'COUPONS'].includes(tabId)) {
+      refreshTabData(tabId);
+    }
     const slug = TAB_TO_SLUG[tabId] || 'overview';
     navigate(`/dashboard/${slug}`);
   };

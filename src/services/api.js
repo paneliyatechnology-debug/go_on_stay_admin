@@ -126,7 +126,13 @@ const originalGet = api.get.bind(api);
  * Enhanced GET with in-flight deduplication and lightweight TTL caching
  */
 api.get = function (url, config = {}) {
-  if (config.skipDedupe) {
+  if (config.signal?.aborted) {
+    return Promise.reject(new axios.CanceledError('canceled'));
+  }
+
+  // Bypass deduplication when caller supplies an AbortSignal or explicit skipDedupe
+  // so one caller's abort cannot cancel or poison another caller's request.
+  if (config.skipDedupe || config.signal) {
     return originalGet(url, config);
   }
 
@@ -154,13 +160,15 @@ api.get = function (url, config = {}) {
           response: res
         });
       }
-      return res;
-    })
-    .finally(() => {
-      // Retain in-flight deduplication promise for 1200ms to eliminate rapid burst duplicate GETs
       setTimeout(() => {
         inFlightGetRequests.delete(requestKey);
       }, 1200);
+      return res;
+    })
+    .catch((err) => {
+      // Never retain failed or canceled requests in the dedupe map
+      inFlightGetRequests.delete(requestKey);
+      throw err;
     });
 
   inFlightGetRequests.set(requestKey, promise);
