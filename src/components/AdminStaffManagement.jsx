@@ -698,12 +698,12 @@ const AdminStaffManagement = () => {
     <div className="space-y-6 animate-in fade-in duration-300">
 
       {/* ADMIN STAFF MANAGEMENT HEADER BANNER */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 border border-indigo-900/60 rounded-2xl p-4 sm:p-5 text-white shadow-xl flex flex-col md:flex-row items-center justify-between gap-4">
+      <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-5 text-slate-900 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-amber-400/20 text-amber-400 border border-amber-400/30 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-6 h-6 text-amber-400" />
+          <div className="w-10 h-10 rounded-xl bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-6 h-6 text-[#8B63B5]" />
           </div>
-          <h2 className="text-base sm:text-lg font-black text-white tracking-wide">
+          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
             Admin Staff Management
           </h2>
         </div>
@@ -713,15 +713,15 @@ const AdminStaffManagement = () => {
             type="button"
             onClick={loadStaff}
             disabled={loading}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 border border-white/15 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             title="Refresh Staff Roster from Backend API"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            <RefreshCw className={`w-3.5 h-3.5 text-[#8B63B5] ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#AA7C11] hover:brightness-110 text-slate-950 font-black text-xs transition-all shadow-md inline-flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-full bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] hover:brightness-105 text-white font-bold text-xs transition-all shadow-sm shadow-[#8E65B8]/25 inline-flex items-center gap-2 cursor-pointer"
           >
             <UserPlus className="w-4 h-4" /> Add New Staff
           </button>

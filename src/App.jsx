@@ -7,6 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 
 import AdminLogin from './pages/AdminLogin';
 import AdminDashboard from './pages/AdminDashboard';
+import AdminHotelDetails from './pages/AdminHotelDetails';
 
 const App = () => {
   return (
@@ -24,6 +25,14 @@ const App = () => {
                 element={
                   <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']}>
                     <AdminDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/hotels/:hotelId"
+                element={
+                  <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']}>
+                    <AdminHotelDetails />
                   </ProtectedRoute>
                 }
               />

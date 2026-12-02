@@ -14,6 +14,7 @@ import { formatDisplayDate } from '../utils/dateUtils';
 import { parseApiError } from '../utils/errorHandler';
 import FieldError from '../components/FieldError';
 import Sidebar from '../components/Sidebar';
+import AdminOverviewBento from '../components/AdminOverviewBento';
 import NotificationBell from '../components/NotificationBell';
 import Pagination from '../components/Pagination';
 import SupportTicketsManagement from '../components/SupportTicketsManagement';
@@ -636,20 +637,21 @@ const AdminDashboard = () => {
 
         await Promise.allSettled(staffTasks);
       } else {
-        // Master Admin Role: Query all system datasets
+        // Master Admin Role: On initial OVERVIEW load, fetch only core summary datasets.
+        // Module-specific datasets (coupons, settlements, provider-setup-status, settings, refunds)
+        // are lazy-loaded only when their respective tabs are opened.
         const [
-          usersRes, hotelsRes, bookingsRes, paymentsRes, couponsRes,
-          settlementsRes, providerRes, settingsRes
+          usersRes, hotelsRes, bookingsRes, paymentsRes
         ] = await Promise.allSettled([
           api.get('/users/all/?page=1&page_size=10'),
           api.get('/hotels/?page=1&page_size=10&sort_by=newest'),
           api.get('/bookings/?page=1&page_size=10'),
-          api.get('/payments/admin/all/?page=1&page_size=10'),
-          api.get('/coupons/?page=1&page_size=10'),
-          api.get('/payments/settlements/'),
-          api.get('/payments/admin/provider-setup-status/'),
-          api.get('/payments/settings/')
+          api.get('/payments/admin/all/?page=1&page_size=10')
         ]);
+        const couponsRes = { status: 'skipped' };
+        const settlementsRes = { status: 'skipped' };
+        const providerRes = { status: 'skipped' };
+        const settingsRes = { status: 'skipped' };
 
         if (usersRes.status === 'fulfilled') {
           const raw = usersRes.value.data.results || usersRes.value.data || [];
@@ -743,20 +745,22 @@ const AdminDashboard = () => {
         }
       }
 
-      // API 7: GET /api/payments/admin/refunds/?status={status}&refund_mode={refund_mode}
-      try {
-        const refundQueryParams = new URLSearchParams();
-        if (refundFilterStatus && refundFilterStatus !== 'ALL') {
-          refundQueryParams.append('status', refundFilterStatus);
+      // API 7: GET /api/payments/admin/refunds/ - only fetch when REFUNDS tab is active or manually synced
+      if (activeTab === 'REFUNDS' || force) {
+        try {
+          const refundQueryParams = new URLSearchParams();
+          if (refundFilterStatus && refundFilterStatus !== 'ALL') {
+            refundQueryParams.append('status', refundFilterStatus);
+          }
+          if (refundModeFilter && refundModeFilter !== 'ALL') {
+            refundQueryParams.append('refund_mode', refundModeFilter);
+          }
+          const aRefundsRes = await api.get(`/payments/admin/refunds/?${refundQueryParams.toString()}`);
+          const rResults = aRefundsRes.data?.results || (Array.isArray(aRefundsRes.data) ? aRefundsRes.data : []);
+          setAdminRefundsApiList(rResults);
+        } catch (aRefErr) {
+          console.warn('API 7 /payments/admin/refunds/ notice:', aRefErr);
         }
-        if (refundModeFilter && refundModeFilter !== 'ALL') {
-          refundQueryParams.append('refund_mode', refundModeFilter);
-        }
-        const aRefundsRes = await api.get(`/payments/admin/refunds/?${refundQueryParams.toString()}`);
-        const rResults = aRefundsRes.data?.results || (Array.isArray(aRefundsRes.data) ? aRefundsRes.data : []);
-        setAdminRefundsApiList(rResults);
-      } catch (aRefErr) {
-        console.warn('API 7 /payments/admin/refunds/ notice:', aRefErr);
       }
     }
   } catch (err) {
@@ -2682,8 +2686,10 @@ const AdminDashboard = () => {
     navigate(`/dashboard/${slug}`);
   };
 
+  const [payoutPopupDismissed, setPayoutPopupDismissed] = useState(false);
+
   return (
-    <div className="bg-[#F4F6F9] text-slate-900 min-h-screen flex font-sans select-none [&_input]:select-text [&_textarea]:select-text selection:bg-transparent selection:text-inherit">
+    <div className="bg-[#F8F9FB] text-slate-900 min-h-screen flex font-sans select-none [&_input]:select-text [&_textarea]:select-text selection:bg-transparent selection:text-inherit">
       
       {/* Sidebar with Desktop & Mobile Drawer */}
       <Sidebar
@@ -2700,55 +2706,48 @@ const AdminDashboard = () => {
       />
 
       {/* Main Content Workspace */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[#F4F6F9]">
+      <div className="flex-1 min-w-0 min-h-screen flex flex-col py-5 px-4 sm:px-6 lg:px-7 gap-5 bg-[#F8F9FB]">
         
-        {/* Top Sticky Header */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3.5 sm:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2.5 sm:gap-4 shadow-xs">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            {/* Mobile Hamburger Drawer Toggle Button */}
+        {/* Floating Rounded Header Card matching Hotel Owner Panel */}
+        <header className="bg-white border border-slate-100 px-4 sm:px-6 py-3.5 rounded-2xl shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors shrink-0 cursor-pointer"
-              title="Open Navigation Menu"
-              aria-label="Open Navigation Menu"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
+              aria-label="Open menu"
             >
-              <Menu className="w-5 h-5 text-slate-800" />
+              <Menu className="w-5 h-5" />
             </button>
-
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xs sm:text-base lg:text-lg font-black tracking-tight text-slate-900 uppercase flex items-center gap-1.5 sm:gap-2 truncate">
-                  <span className="w-2 h-2 rounded-full bg-[#D4AF37] animate-pulse shrink-0"></span>
-                  <span className="truncate">
-                    {activeTab === 'OVERVIEW' ? 'Executive Overview' :
-                     activeTab === 'HOTELS' ? 'Hotel Properties' :
-                     activeTab === 'DELETED_HOTELS' ? 'Deleted Hotels (Archive)' :
-                     activeTab === 'USERS' ? 'Users & Roles' :
-                     activeTab === 'STAFF' ? 'Staff Management' :
-                     activeTab === 'BOOKINGS' ? 'Reservations & Stays' :
-                     activeTab === 'SETTLEMENTS' ? 'Host Settlements' :
-                     activeTab === 'REFUNDS' ? 'Customer Refunds' :
-                     activeTab === 'PAYMENTS' ? 'Payment Ledger' :
-                     activeTab === 'TICKETS' ? 'Support Desk' : 'Promo Coupons'}
-                  </span>
-                </h1>
-                <span className="hidden md:inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-300 font-bold shadow-xs shrink-0">
-                  {activeTab}
-                </span>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F4EFFA] border border-[#E4D7F5] text-[#8B63B5] text-[10px] font-bold uppercase tracking-wider mb-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#8B63B5] animate-pulse shrink-0"></span>
+                <span>{activeTab.replace(/_/g, ' ')}</span>
               </div>
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#0F172A] leading-tight truncate">
+                {activeTab === 'OVERVIEW' ? 'Executive Overview' :
+                 activeTab === 'HOTELS' ? 'Hotel Properties' :
+                 activeTab === 'DELETED_HOTELS' ? 'Deleted Hotels' :
+                 activeTab === 'USERS' ? 'Users & Roles' :
+                 activeTab === 'STAFF' ? 'Staff Management' :
+                 activeTab === 'BOOKINGS' ? 'Reservations & Stays' :
+                 activeTab === 'SETTLEMENTS' ? 'Host Settlements' :
+                 activeTab === 'REFUNDS' ? 'Customer Refunds' :
+                 activeTab === 'PAYMENTS' ? 'Payment Ledger' :
+                 activeTab === 'TICKETS' ? 'Support Desk' : 'Promo Coupons'}
+              </h1>
             </div>
           </div>
 
           {/* Luxury Top Header Search Bar */}
-          <div className="relative w-48 sm:w-72 lg:w-96 hidden lg:block">
+          <div className="relative w-48 sm:w-72 lg:w-80 hidden lg:block">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-600" />
             <input
               type="text"
               placeholder="Search bookings, hotels, users..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-normal text-slate-900 placeholder:text-slate-600 placeholder:font-normal focus:outline-none focus:border-[#D8A74B] focus:bg-white transition-all shadow-inner"
+              className="w-full pl-9 pr-8 py-2 bg-[#F8F9FB] border border-slate-200/80 rounded-full text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#8B63B5] focus:bg-white transition-all"
             />
             {searchQuery && (
               <button
@@ -2763,59 +2762,75 @@ const AdminDashboard = () => {
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <NotificationBell />
-            {activeTab !== 'OVERVIEW' && (
+            {['HOTELS', 'USERS', 'BOOKINGS', 'PAYMENTS', 'SETTLEMENTS', 'REFUNDS'].includes(activeTab) && (
               <button
                 onClick={handleExportCSV}
                 className="py-1.5 sm:py-2 px-2.5 sm:px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[11px] sm:text-xs font-bold transition-all shadow-xs inline-flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap leading-none cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <Download className="w-3.5 h-3.5 text-[#8B63B5] shrink-0" />
                 <span className="hidden sm:inline">Export CSV</span>
                 <span className="sm:hidden">CSV</span>
               </button>
             )}
-            <button
-              onClick={handleSyncData}
-              disabled={syncingHeaderData}
-              className="py-1.5 sm:py-2 px-2.5 sm:px-4 rounded-xl bg-gradient-to-r from-[#BF8E36] via-[#D8A74B] to-[#BF8E36] text-white font-black text-[11px] sm:text-xs transition-all shadow-sm hover:brightness-105 inline-flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap leading-none cursor-pointer disabled:opacity-75"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncingHeaderData ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{syncingHeaderData ? 'Syncing...' : 'Sync Data'}</span>
-              <span className="sm:hidden">{syncingHeaderData ? '...' : 'Sync'}</span>
-            </button>
           </div>
         </header>
 
         {/* Main Body Content */}
-        <main className="max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-8 space-y-5 sm:space-y-7 flex-1 bg-[#F4F6F9] overflow-x-hidden">
+        <main className="w-full space-y-5 sm:space-y-6 flex-1 bg-[#F8F9FB] overflow-x-hidden">
 
-        {/* Payout Day Alert Banner: Only shows when a host has an actual mature payout due (> ₹0.00) */}
-        {(activeTab === 'OVERVIEW' || activeTab === 'SETTLEMENTS') && liveEligibleCount > 0 && liveEligibleTotal > 0 && (
-          <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 text-white rounded-2xl p-4 shadow-lg shadow-orange-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fade-in border border-amber-300/30">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0">
-                <Bell className="w-6 h-6 text-white animate-bounce" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-black text-sm uppercase tracking-wide flex items-center gap-2">
-                    💰 Payout Day Alert: Aaj Host Payout Karne Ka Din Hai!
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-orange-700 uppercase shadow-xs">
-                    Due Today
-                  </span>
+        {/* Right-Side Floating Payout Day Popup: Only shows when a host has an actual mature payout due (> ₹0.00) */}
+        {(activeTab === 'OVERVIEW' || activeTab === 'SETTLEMENTS') && !payoutPopupDismissed && liveEligibleCount > 0 && liveEligibleTotal > 0 && (
+          <div className="fixed top-20 right-4 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-96 bg-white border border-[#E4D7F5] rounded-2xl p-4 shadow-2xl shadow-[#8E65B8]/20 animate-fade-in">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8E65B8] to-[#A47FD0] text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <Bell className="w-5 h-5 animate-bounce" />
                 </div>
-                <p className="text-xs text-white/95 font-semibold mt-0.5">
-                  Aapke paas <span className="underline font-black">{liveEligibleCount} reservation(s)</span> ka total <span className="underline font-black">₹{Number(liveEligibleTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> 7-day escrow hold pass karke mature ho chuka hai aur aaj host payout disburse karna hai.
-                </p>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-extrabold text-xs uppercase tracking-wide text-slate-900">
+                      Payout Day Alert
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] uppercase">
+                      Due Today
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 font-medium mt-1 leading-relaxed">
+                    <span className="font-bold text-slate-900">{liveEligibleCount} reservation(s)</span> totaling{' '}
+                    <span className="font-extrabold text-[#8B63B5]">
+                      ₹{Number(liveEligibleTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>{' '}
+                    cleared the 7-day escrow hold and are ready for host payout.
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => handleGoToEligiblePayouts()}
-                className="px-5 py-2.5 bg-white text-orange-700 hover:bg-orange-50 font-black text-xs rounded-xl shadow-md transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer hover:scale-105 active:scale-95"
+                onClick={() => setPayoutPopupDismissed(true)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                title="Dismiss"
+                aria-label="Dismiss payout alert"
               >
-                <Landmark className="w-4 h-4" /> Disburse Payouts Now →
+                ✕
+              </button>
+            </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPayoutPopupDismissed(true)}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPayoutPopupDismissed(true);
+                  handleGoToEligiblePayouts();
+                }}
+                className="px-4 py-1.5 bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] text-white font-bold text-xs rounded-xl shadow-sm shadow-[#8E65B8]/25 hover:brightness-105 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Landmark className="w-3.5 h-3.5" /> Disburse Payouts →
               </button>
             </div>
           </div>
@@ -2823,329 +2838,28 @@ const AdminDashboard = () => {
 
         {/* TAB 1: EXECUTIVE OVERVIEW */}
         {activeTab === 'OVERVIEW' && (
-          <div className="space-y-7">
-            
-                        {/* Luxury Hotel Admin Hero Welcome Banner */}
-            <div className="bg-gradient-to-r from-[#17181D] via-[#21232B] to-[#17181D] rounded-2xl p-6 sm:p-7 text-white relative overflow-hidden shadow-md flex items-center justify-between border border-slate-800">
-              <div className="relative z-10 max-w-xl space-y-2">
-                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-                  Welcome Back, Super Admin!
-                </h2>
-                <p className="text-sm text-slate-200 font-medium">
-                  Manage your hotel platform with ease. Monitor active properties, live bookings, host payouts, and platform revenue.
-                </p>
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#D4AF37]/20 text-[#F3E5AB] border border-[#D4AF37]/40 shadow-xs">
-                    ★ 5-Star Hotel Platform Console
-                  </span>
-                </div>
-              </div>
-              <div className="relative shrink-0 w-64 h-32 rounded-xl overflow-hidden shadow-md hidden sm:block border border-white/10">
-                <img
-                  src="https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=700&q=80"
-                  alt="Luxury Resort"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#17181D]/60 via-transparent to-transparent" />
-              </div>
-            </div>
-
-            {/* 4 Luxury Analytics KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-              
-              {/* Card 1: Total Hotels */}
-              <div 
-                onClick={() => handleSelectTab('HOTELS')}
-                className="bg-white border border-slate-200/90 hover:border-amber-400 rounded-2xl p-5 relative overflow-hidden transition-all duration-300 shadow-xs hover:shadow-md group cursor-pointer hover:-translate-y-1"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-black text-slate-900 uppercase tracking-wide">
-                    Total Hotels
-                  </span>
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 flex items-center justify-center shadow-xs">
-                    <Building2 className="w-5 h-5" />
-                  </div>
-                </div>
-                <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {activeHotelsCount}
-                </h3>
-                <div className="mt-2 text-xs">
-                  <span className="text-slate-900 font-bold text-[11px]">
-                    {approvedHotelsCount} Live • {pendingHotelsCount} Pending
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 2: Total Bookings */}
-              <div 
-                onClick={() => handleSelectTab('BOOKINGS')}
-                className="bg-white border border-slate-200/90 hover:border-amber-400 rounded-2xl p-5 relative overflow-hidden transition-all duration-300 shadow-xs hover:shadow-md group cursor-pointer hover:-translate-y-1"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-black text-slate-900 uppercase tracking-wide">
-                    Total Bookings
-                  </span>
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 flex items-center justify-center shadow-xs">
-                    <CalendarCheck className="w-5 h-5" />
-                  </div>
-                </div>
-                <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {bookingsList.length.toLocaleString('en-IN')}
-                </h3>
-                <div className="mt-2 text-xs">
-                  <span className="text-slate-900 font-bold text-[11px]">
-                    {confirmedBookingsCount} Confirmed Stays
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 3: Total Customers */}
-              <div 
-                onClick={() => handleSelectTab('USERS')}
-                className="bg-white border border-slate-200/90 hover:border-amber-400 rounded-2xl p-5 relative overflow-hidden transition-all duration-300 shadow-xs hover:shadow-md group cursor-pointer hover:-translate-y-1"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-black text-slate-900 uppercase tracking-wide">
-                    Total Customers
-                  </span>
-                  <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 border border-purple-200/70 flex items-center justify-center shadow-xs">
-                    <Users className="w-5 h-5" />
-                  </div>
-                </div>
-                <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {regularUsersList.length.toLocaleString('en-IN')}
-                </h3>
-                <div className="mt-2 text-xs">
-                  <span className="text-slate-900 font-bold text-[11px]">
-                    {totalOwnersCount} Hotel Owners
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 4: Total Revenue */}
-              <div 
-                onClick={() => handleSelectTab('PAYMENTS')}
-                className="bg-white border border-slate-200/90 hover:border-amber-400 rounded-2xl p-5 relative overflow-hidden transition-all duration-300 shadow-xs hover:shadow-md group cursor-pointer hover:-translate-y-1"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-black text-slate-900 uppercase tracking-wide">
-                    Total Revenue
-                  </span>
-                  <div className="w-10 h-10 rounded-xl bg-amber-100/70 text-amber-700 border border-amber-200 flex items-center justify-center shadow-xs">
-                    <IndianRupee className="w-5 h-5" />
-                  </div>
-                </div>
-                <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  ₹{totalRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </h3>
-                <div className="mt-2 text-xs">
-                  <span className="text-slate-900 font-bold text-[11px]">
-                    {capturedPayments.length} Captured Stays
-                  </span>
-                </div>
-              </div>
-
-            </div>
-
-            {/* Hotel Performance & Monthly Analytics Trajectory */}
-            <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs relative overflow-hidden space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-[#F3E5AB] shadow-xs mb-2">
-                    <TrendingUp className="w-3.5 h-3.5 text-[#D4AF37]" /> Five-Star Executive Yield
-                  </div>
-                  <h3 className="text-xl font-black text-slate-900 tracking-tight">Hotel Performance & Revenue Analytics</h3>
-                  <p className="text-xs text-slate-900 font-semibold mt-0.5">
-                    Real-time reservation trajectory, gross revenue analytics, and property performance indicators
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-[#F3E5AB]">
-                    6-Month Trajectory
-                  </span>
-                </div>
-              </div>
-
-              {/* Bar Chart & Right Summary KPIs */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center">
-                
-                {/* 6-Month Visual Bar Chart */}
-                <div className="lg:col-span-2 bg-slate-50/70 border border-slate-200/90 rounded-2xl p-5 space-y-4">
-                  <div className="flex items-center justify-between text-xs font-black text-slate-900 pb-2 border-b border-slate-200">
-                    <span className="text-slate-900 font-extrabold flex items-center gap-1.5">
-                      <BarChart3 className="w-4 h-4 text-[#D4AF37]" /> Monthly Gross Booking Volume (₹)
-                    </span>
-                  </div>
-
-                  {(() => {
-                    const maxRevenue = Math.max(...monthlyAnalyticsData.map(m => m.revenue), 10000);
-                    return (
-                      <div className="pt-6 pb-2 px-2">
-                        <div className="h-44 flex items-end justify-between gap-3 sm:gap-6 border-b border-slate-200 pb-2">
-                          {monthlyAnalyticsData.map((item, idx) => {
-                            const barHeight = Math.max(14, Math.round((item.revenue / maxRevenue) * 150));
-                            const isHovered = hoveredBarIndex === idx;
-                            const isSelected = selectedMonthAnalytics?.month === item.month;
-
-                            return (
-                              <div
-                                key={item.month}
-                                className="flex-1 flex flex-col items-center gap-2 relative group cursor-pointer transition-transform hover:scale-105 active:scale-95"
-                                onMouseEnter={() => setHoveredBarIndex(idx)}
-                                onMouseLeave={() => setHoveredBarIndex(null)}
-                                onClick={() => setSelectedMonthAnalytics(item)}
-                                title={`Click to view all ${item.bookingsCount} orders for ${item.month}`}
-                              >
-                                {/* Tooltip */}
-                                {isHovered && (
-                                  <div className="absolute -top-16 z-20 bg-slate-950 border border-[#D4AF37]/50 text-white rounded-xl px-3 py-1.5 text-center shadow-xl shadow-amber-500/10 pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150">
-                                    <div className="text-[10px] text-slate-300 font-bold">{item.month}</div>
-                                    <div className="text-xs font-black text-[#F3E5AB]">₹{item.revenue.toLocaleString('en-IN')}</div>
-                                    <div className="text-[9px] text-[#D4AF37] font-semibold">{item.bookingsCount} Stays ({item.confirmedCount} Confirmed)</div>
-                                    <div className="text-[9px] text-amber-200 font-bold mt-0.5">Click to view orders →</div>
-                                  </div>
-                                )}
-
-                                {/* Bar */}
-                                <div className={`w-full max-w-[48px] bg-slate-200 rounded-t-xl overflow-hidden flex items-end transition-all ${
-                                  isSelected ? 'ring-2 ring-amber-500 ring-offset-2' : ''
-                                }`}>
-                                  <div
-                                    style={{ height: `${barHeight}px` }}
-                                    className={`w-full rounded-t-xl transition-all duration-300 ${
-                                      isHovered || isSelected
-                                        ? 'bg-gradient-to-t from-[#D4AF37] via-[#F3E5AB] to-[#FFFFFF] shadow-lg shadow-amber-500/30'
-                                        : 'bg-gradient-to-t from-[#AA7C11] via-[#D4AF37] to-[#F3E5AB]'
-                                    }`}
-                                  />
-                                </div>
-
-                                {/* Month Label */}
-                                <span className={`text-[11px] transition-all px-2 py-0.5 rounded-md ${
-                                  isSelected
-                                    ? 'bg-amber-600 text-white font-black shadow-xs'
-                                    : isHovered
-                                    ? 'text-amber-800 font-black bg-amber-100'
-                                    : 'text-slate-900 font-extrabold hover:text-amber-700'
-                                }`}>
-                                  {item.monthShort}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                {/* Performance Summary Metrics Card */}
-                <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-5 space-y-4">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-[#D4AF37]" /> Operational Highlights
-                  </h4>
-
-                  <div className="space-y-3 text-xs">
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200">
-                      <span className="text-slate-900 font-black block text-[10px] uppercase">6-Month Gross Yield</span>
-                      <span className="text-lg font-black text-slate-900">
-                        ₹{monthlyAnalyticsData.reduce((s, m) => s + m.revenue, 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </span>
-                      <span className="text-[10px] text-slate-900 font-bold block mt-0.5">Aggregated guest reservation volume</span>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200">
-                      <span className="text-slate-900 font-black block text-[10px] uppercase">Average Monthly Velocity</span>
-                      <span className="text-base font-black text-slate-900">
-                        {Math.round(monthlyAnalyticsData.reduce((s, m) => s + m.bookingsCount, 0) / 6)} Reservations / Mo
-                      </span>
-                      <span className="text-[10px] text-emerald-400 block mt-0.5">● Steady five-star guest demand</span>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200">
-                      <span className="text-slate-900 font-black block text-[10px] uppercase">Top Earning Property</span>
-                      <span className="text-sm font-black text-amber-700 truncate block">
-                        {topPerformingHotels[0]?.name || 'All Properties Active'}
-                      </span>
-                      <span className="text-[10px] text-slate-900 font-bold block mt-0.5">
-                        {topPerformingHotels[0] ? `₹${topPerformingHotels[0].revenue.toLocaleString('en-IN')} (${topPerformingHotels[0].bookings} Bookings)` : 'Synchronized across properties'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-
-            {/* Recent Live Activity Stream */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              
-              {/* Recent Hotels Pending Approval */}
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-4 shadow-xs">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-[#D4AF37]" /> Recent Hotel Properties
-                  </h4>
-                  <button onClick={() => handleSelectTab('HOTELS')} className="text-[11px] text-amber-700 hover:underline font-bold cursor-pointer">
-                    View All ({hotelsList.length})
-                  </button>
-                </div>
-
-                <div className="divide-y divide-slate-100 text-xs">
-                  {hotelsList.slice(0, 5).map(h => (
-                    <div key={h.id} className="py-3 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-xl transition-colors">
-                      <div>
-                        <div className="font-extrabold text-slate-900 text-sm">{h.name}</div>
-                        <div className="text-xs text-slate-900 font-medium">Owner: {h.owner_name || 'N/A'} • {h.city}</div>
-                      </div>
-                      <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider text-white shadow-xs ${
-                        h.is_approved || h.status === 'APPROVED' ? 'bg-emerald-600' : 'bg-amber-500'
-                      }`}>
-                        {h.status || (h.is_approved ? 'APPROVED' : 'PENDING')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Recent Transactions */}
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-4 shadow-xs">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                    <CreditCard className="w-4 h-4 text-[#D4AF37]" /> Recent Verified Payments
-                  </h4>
-                  <button onClick={() => handleSelectTab('PAYMENTS')} className="text-[11px] text-amber-700 hover:underline font-bold cursor-pointer">
-                    View All ({paymentsList.length})
-                  </button>
-                </div>
-
-                <div className="divide-y divide-slate-100 text-xs">
-                  {paymentsList.slice(0, 5).map(p => (
-                    <div key={p.id} className="py-3 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded-xl transition-colors">
-                      <div>
-                        <div className="font-mono font-bold text-slate-900 text-sm">Booking #{p.booking_id}</div>
-                        <div className="text-xs text-slate-900 font-bold">{p.user_email || `User #${p.user_id}`}</div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-black text-slate-900 text-sm">₹{parseFloat(p.amount).toFixed(2)}</div>
-                        <span className="text-[10px] text-emerald-600 font-extrabold uppercase">{p.status}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-
-          </div>
+          <AdminOverviewBento
+            hotelsList={hotelsList}
+            approvedHotelsCount={approvedHotelsCount}
+            pendingHotelsCount={pendingHotelsCount}
+            bookingsList={bookingsList}
+            confirmedBookingsCount={confirmedBookingsCount}
+            regularUsersList={regularUsersList}
+            totalOwnersCount={totalOwnersCount}
+            totalRevenue={totalRevenue}
+            capturedPaymentsCount={capturedPayments.length}
+            monthlyAnalyticsData={monthlyAnalyticsData}
+            onSelectTab={handleSelectTab}
+            onApproveHotel={(hotelId) => handleHotelApproval(hotelId, 'approve')}
+            onRejectHotel={(h) => handleHotelApproval(h.id, 'reject')}
+          />
         )}
 
         {/* TAB 2: HOTELS MANAGEMENT */}
         {activeTab === 'HOTELS' && (
           <div className="space-y-4">
             {/* Filter Navigation Tabs */}
-            <div className="bg-[#121316] p-1.5 rounded-2xl border border-[#2D2A26] flex flex-wrap gap-1 shadow-lg shadow-black/20">
+            <div className="bg-white p-1.5 rounded-2xl border border-slate-200/80 flex flex-wrap gap-1 shadow-xs">
               {[
                 { id: 'ALL', label: 'All Active Properties', count: activeHotelsCount },
                 { id: 'PENDING', label: 'Pending Verification', count: pendingHotelsCount, hasPulse: pendingHotelsCount > 0 },
@@ -3157,16 +2871,16 @@ const AdminDashboard = () => {
                   onClick={() => setHotelStatusFilter(tab.id)}
                   className={`flex-1 min-w-[150px] px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     hotelStatusFilter === tab.id
-                      ? 'bg-gradient-to-r from-[#BF8E36] via-[#D8A74B] to-[#BF8E36] text-slate-950 font-black shadow-md shadow-amber-950/30'
-                      : 'text-white hover:text-[#F3E5AB] hover:bg-white/10'
+                      ? 'bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] text-white font-bold shadow-md shadow-[#8E65B8]/25'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
                   {tab.hasPulse && (
                     <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping inline-block" />
                   )}
-                  <span className={hotelStatusFilter === tab.id ? 'text-slate-950 font-black' : 'text-white font-bold'}>{tab.label}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    hotelStatusFilter === tab.id ? 'bg-slate-950 text-white shadow-xs' : 'bg-white/20 text-white'
+                  <span className={hotelStatusFilter === tab.id ? 'text-white font-bold' : 'text-slate-700 font-semibold'}>{tab.label}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    hotelStatusFilter === tab.id ? 'bg-white/20 text-white' : 'bg-[#F4EFFA] text-[#8B63B5]'
                   }`}>
                     {tab.count}
                   </span>
@@ -3294,12 +3008,12 @@ const AdminDashboard = () => {
                               </button>
                               <button
                                 onClick={() => {
-                                  handleSelectTab('BOOKINGS', h.name);
+                                  navigate(`/hotels/${h.id}`);
                                 }}
-                                className="py-1.5 px-3 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer"
-                                title="View guest reservations for this hotel"
+                                className="py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer"
+                                title="View full hotel details, rooms, and bookings"
                               >
-                                <CalendarCheck className="w-3.5 h-3.5 shrink-0" /> View Bookings
+                                <Building2 className="w-3.5 h-3.5 shrink-0" /> View Details
                               </button>
                               <button
                                 onClick={() => handleDeleteHotel(h.id, h.name)}
@@ -3446,7 +3160,7 @@ const AdminDashboard = () => {
           <div className="space-y-4">
             
             {/* Role Filter Tabs */}
-            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-[#111726] border border-slate-800/90 rounded-2xl w-full shadow-lg">
+            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-white border border-slate-200/80 rounded-2xl w-full shadow-xs">
               {[
                 { id: 'ALL', label: 'All Accounts', count: regularUsersList.length },
                 { id: 'HOTEL_OWNER', label: '🏨 Hotel Owners', count: regularUsersList.filter(u => u.role === 'HOTEL_OWNER').length },
@@ -3458,13 +3172,13 @@ const AdminDashboard = () => {
                   onClick={() => setUserRoleFilter(tab.id)}
                   className={`flex-1 min-w-[150px] px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     userRoleFilter === tab.id
-                      ? 'bg-gradient-to-r from-[#BF8E36] via-[#D8A74B] to-[#BF8E36] text-slate-950 font-black shadow-md shadow-amber-950/30'
-                      : 'text-white hover:text-[#F3E5AB] hover:bg-white/10'
+                      ? 'bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] text-white font-bold shadow-md shadow-[#8E65B8]/25'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <span className={userRoleFilter === tab.id ? 'text-slate-950 font-black' : 'text-white font-bold'}>{tab.label}</span>
+                  <span className={userRoleFilter === tab.id ? 'text-white font-bold' : 'text-slate-700 font-semibold'}>{tab.label}</span>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    userRoleFilter === tab.id ? 'bg-slate-950 text-white shadow-xs' : 'bg-white/20 text-white'
+                    userRoleFilter === tab.id ? 'bg-white/20 text-white' : 'bg-[#F4EFFA] text-[#8B63B5]'
                   }`}>
                     {tab.count}
                   </span>
@@ -3554,12 +3268,7 @@ const AdminDashboard = () => {
                           <td className="p-4 text-right space-x-1.5 whitespace-nowrap">
                             {!u.is_superuser && (
                               <>
-                                <button
-                                  onClick={() => { setSelectedUserForRole(u); setNewRoleInput(u.role || 'HOTEL_OWNER'); }}
-                                  className="py-1.5 px-3 rounded-lg bg-red-50 text-red-700 hover:bg-red-600 hover:text-white border border-red-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none cursor-pointer"
-                                >
-                                  <UserCheck className="w-3.5 h-3.5 shrink-0" /> Change Role
-                                </button>
+
                                 <button
                                   onClick={() => handleToggleUserBlock(u.id, u.username)}
                                   className={`py-1.5 px-3 rounded-lg text-[11px] font-extrabold transition-colors inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none cursor-pointer ${
@@ -3655,12 +3364,7 @@ const AdminDashboard = () => {
 
                       {!u.is_superuser && (
                         <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
-                          <button
-                            onClick={() => { setSelectedUserForRole(u); setNewRoleInput(u.role || 'HOTEL_OWNER'); }}
-                            className="py-1.5 px-3 rounded-lg bg-red-50 text-red-700 hover:bg-red-600 hover:text-white border border-red-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <UserCheck className="w-3.5 h-3.5 shrink-0" /> Change Role
-                          </button>
+
                           <button
                             onClick={() => handleToggleUserBlock(u.id, u.username)}
                             className={`py-1.5 px-3 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
@@ -4122,33 +3826,33 @@ const AdminDashboard = () => {
             {currentSettlementTotalEligible > 0 && (
               <div
                 id="direct-payout-action-banner"
-                className="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-2 border-emerald-500/50 shadow-xl shadow-emerald-950/20"
+                className="p-5 rounded-2xl bg-gradient-to-r from-[#F4EFFA] via-white to-[#F4EFFA]/60 text-slate-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-[#E4D7F5] shadow-sm"
               >
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-black text-[10px] uppercase border border-emerald-500/40">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#8B63B5] animate-ping"></span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#F4EFFA] text-[#8B63B5] font-black text-[10px] uppercase border border-[#E4D7F5]">
                       Matured Payout Due Today
                     </span>
-                    <h4 className="text-sm font-black tracking-tight text-white">
+                    <h4 className="text-sm font-black tracking-tight text-slate-900">
                       {selectedHotelId === 'ALL'
                         ? `Consolidated Payout for All Ready Hotel Properties (${hotelsSummary.filter(h => h.total_eligible > 0).length || 'Multiple'} Hotels)`
                         : `${currentSelectedHotel?.hotel_name} — Host: ${currentSelectedHotel?.owner_name}`}
                     </h4>
                   </div>
-                  <p className="text-xs text-slate-300">
-                    Ready for Bank Disbursal: <strong className="text-emerald-400 font-mono font-black text-base">₹{currentSettlementTotalEligible.toFixed(2)}</strong>
-                    <span className="text-slate-900 font-bold ml-2">
+                  <p className="text-xs text-slate-600">
+                    Ready for Bank Disbursal: <strong className="text-[#8B63B5] font-mono font-black text-base">₹{currentSettlementTotalEligible.toFixed(2)}</strong>
+                    <span className="text-slate-700 font-bold ml-2">
                       ({currentSettlementEligibleBookings.length} booking(s) ready across {selectedHotelId === 'ALL' ? (activeHotelsSummary.filter(h => h.total_eligible > 0).length || 1) : 1} hotel properties)
                     </span>
                   </p>
                   {currentHotelPayoutAccount?.destination_summary ? (
-                    <p className="text-[11px] text-emerald-300 font-mono flex items-center gap-1.5 mt-0.5">
-                      <Landmark className="w-3.5 h-3.5" /> Destination: {currentHotelPayoutAccount.destination_summary}
+                    <p className="text-[11px] text-[#764EA0] font-mono font-semibold flex items-center gap-1.5 mt-0.5">
+                      <Landmark className="w-3.5 h-3.5 text-[#8B63B5]" /> Destination: {currentHotelPayoutAccount.destination_summary}
                     </p>
                   ) : (
-                    <p className="text-[11px] text-emerald-300 font-mono flex items-center gap-1.5 mt-0.5">
-                      <Landmark className="w-3.5 h-3.5" /> Direct transfers to each verified owner bank / UPI account
+                    <p className="text-[11px] text-[#764EA0] font-mono font-semibold flex items-center gap-1.5 mt-0.5">
+                      <Landmark className="w-3.5 h-3.5 text-[#8B63B5]" /> Direct transfers to each verified owner bank / UPI account
                     </p>
                   )}
                 </div>
@@ -4159,7 +3863,7 @@ const AdminDashboard = () => {
                     currentSettlementEligibleBookings,
                     selectedHotelId === 'ALL' ? 'All Ready Hotel Properties (Consolidated Batch)' : currentSelectedHotel?.hotel_name
                   )}
-                  className="py-3 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-all shadow-lg shadow-emerald-600/30 inline-flex items-center gap-2 cursor-pointer shrink-0 animate-pulse"
+                  className="py-3 px-6 rounded-2xl bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] hover:brightness-105 text-white font-black text-xs transition-all shadow-md shadow-[#8E65B8]/25 inline-flex items-center gap-2 cursor-pointer shrink-0"
                 >
                   <CheckCircle2 className="w-4 h-4 text-white" />
                   <span>
@@ -4247,7 +3951,7 @@ const AdminDashboard = () => {
             {settlementFilter === 'CANCELLED' && (
               <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex items-center justify-between gap-3 text-xs font-bold animate-fade-in">
                 <div className="flex items-center gap-2">
-                  <XCircle className="w-4.5 h-4.5 text-amber-600 shrink-0" />
+                  <XCircle className="w-4.5 h-4.5 text-[#8B63B5] shrink-0" />
                   <span>
                     Viewing Cancelled & Refunded Reservations ({filteredSettlements.length} reservation(s) • Total Value: ₹{filteredSettlements.reduce((sum, s) => sum + parseFloat(s.gross_amount || 0), 0).toFixed(2)})
                   </span>
@@ -4282,7 +3986,7 @@ const AdminDashboard = () => {
                     onClick={() => handleSettlementFilterSelect('ALL')}
                     className={`py-1 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       settlementFilter === 'ALL'
-                        ? 'bg-slate-900 text-white shadow-xs'
+                        ? 'bg-[#8B63B5] text-white shadow-xs'
                         : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
                     }`}
                   >
@@ -4703,7 +4407,7 @@ const AdminDashboard = () => {
                                           setOverrideHold(false);
                                           setShowInitiatePayoutModal(true);
                                         }}
-                                        className="py-1 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                        className="py-1 px-2.5 rounded-lg bg-[#8B63B5] hover:bg-[#764EA0] text-white font-bold text-[11px] transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs"
                                         title="Initiate Host Payout"
                                       >
                                         <Landmark className="w-3 h-3" /> Host Payout
@@ -4805,7 +4509,7 @@ const AdminDashboard = () => {
                               currentSettlementEligibleBookings,
                               selectedHotelId === 'ALL' ? 'All Ready Hotel Properties' : currentSelectedHotel?.hotel_name
                             )}
-                            className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition-all shadow-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            className="py-1.5 px-3 rounded-lg bg-[#8B63B5] hover:bg-[#764EA0] text-white font-black text-xs transition-all shadow-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                           >
                             <Wallet className="w-3.5 h-3.5" /> Payout Matured (₹{currentSettlementTotalEligible.toFixed(2)})
                           </button>
@@ -5625,7 +5329,7 @@ const AdminDashboard = () => {
               </div>
               <button
                 onClick={() => setShowCouponModal(true)}
-                className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#F3E5AB] to-[#C5A880] text-slate-950 font-black text-xs hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap leading-none shadow-md shadow-amber-500/20 cursor-pointer"
+                className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#F3E5AB] to-[#C5A880] text-slate-950 font-black text-xs hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap leading-none shadow-md shadow-[#8E65B8]/25 cursor-pointer"
               >
                 <Plus className="w-4 h-4 shrink-0" /> Create Promo Coupon
               </button>
@@ -5749,7 +5453,7 @@ const AdminDashboard = () => {
                 <button
                   type="button"
                   onClick={handleChangeUserRole}
-                  className="py-2 px-4 rounded-xl bg-gradient-to-r from-[#BF8E36] via-[#D8A74B] to-[#BF8E36] text-white font-black hover:brightness-105 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+                  className="py-2 px-4 rounded-xl bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] text-white font-black hover:brightness-105 shadow-md shadow-[#8E65B8]/25 transition-all cursor-pointer"
                 >
                   Update Role
                 </button>
@@ -6898,7 +6602,7 @@ const AdminDashboard = () => {
 
                   {/* Idempotency & Security Notice */}
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
-                    <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <ShieldCheck className="w-4 h-4 text-[#8B63B5] shrink-0 mt-0.5" />
                     <div>
                       <strong>Security & Idempotency Guarantee:</strong> Requests are protected with unique idempotency keys. Duplicate submissions will never cause multiple payouts. Bank account data is masked and audited.
                     </div>
@@ -7014,7 +6718,7 @@ const AdminDashboard = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-4 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shadow-xs">
-                  <CalendarCheck className="w-5 h-5 text-[#D4AF37]" />
+                  <CalendarCheck className="w-5 h-5 text-[#8B63B5]" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900">
