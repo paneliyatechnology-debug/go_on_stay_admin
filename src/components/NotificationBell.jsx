@@ -368,16 +368,17 @@ const NotificationBell = () => {
         >
           <Bell className="w-4 h-4 text-[#475569]" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#0284C7] text-white text-[10px] font-black flex items-center justify-center animate-bounce shadow-md shadow-[#0284C7]/40">
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
+            <span
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#8B63B5] ring-2 ring-white shadow-sm"
+              aria-hidden="true"
+            />
           )}
         </button>
       )}
 
       {/* Dropdown Popover */}
       {user && isOpen && (
-        <div className="absolute right-0 top-full mt-3 w-80 sm:w-96 max-w-[calc(100vw-2rem)] rounded-3xl bg-white/98 backdrop-blur-xl border border-slate-200 shadow-2xl p-4 animate-in fade-in zoom-in-95 duration-200 z-50 text-left">
+        <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-3 w-auto sm:w-96 rounded-3xl bg-white/98 backdrop-blur-xl border border-slate-200 shadow-2xl p-4 animate-in fade-in zoom-in-95 duration-200 z-50 text-left">
           
           {/* Header */}
           <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">

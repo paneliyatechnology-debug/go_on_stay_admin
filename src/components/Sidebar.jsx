@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   ChevronDown, ChevronRight, LogOut,
@@ -46,6 +46,22 @@ const Sidebar = ({
   });
 
   const isLuxury = variant === 'luxury';
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && setMobileOpen) {
+        setMobileOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileOpen, setMobileOpen]);
 
   const toggleCollapse = () => {
     setIsCollapsed(prev => {
@@ -405,7 +421,7 @@ const Sidebar = ({
 
           {/* Drawer Sidebar */}
           <aside
-            className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col shadow-2xl font-sans select-none transition-all duration-300 ${
+            className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] flex flex-col shadow-2xl font-sans select-none transition-all duration-300 overflow-y-auto ${
               'bg-white border-r border-slate-100 text-slate-800'
             }`}
           >

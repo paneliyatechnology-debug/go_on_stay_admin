@@ -43,79 +43,18 @@ export const generateSecureTempPassword = () => {
  * Manages first-login password enforcement and admin password reset status.
  */
 export const staffPasswordUtils = {
-  getFlags: () => {
-    try {
-      return JSON.parse(localStorage.getItem('gos_staff_password_flags') || '{}');
-    } catch {
-      return {};
-    }
-  },
+  getFlags: () => ({}),
 
   mustChangePassword: (staffOrUser) => {
     if (!staffOrUser) return false;
-    const flags = staffPasswordUtils.getFlags();
-    const id = staffOrUser.id;
-    const loginId = staffOrUser.login_id || staffOrUser.username;
-    const empId = staffOrUser.employee_id;
-    const email = staffOrUser.email;
-
-    const matchedKey = [id, loginId, empId, email].find(k => k !== undefined && k !== null && flags[k] !== undefined);
-    if (matchedKey && flags[matchedKey]) {
-      return !!flags[matchedKey].must_change_password;
-    }
     return !!(staffOrUser.must_change_password || staffOrUser.mustChangePassword);
   },
 
-  setPasswordFlag: (identifier, mustChange, tempPassword = null) => {
-    if (!identifier) return;
-    try {
-      const flags = staffPasswordUtils.getFlags();
-      flags[identifier] = {
-        must_change_password: !!mustChange,
-        temp_password: tempPassword || flags[identifier]?.temp_password,
-        updated_at: new Date().toISOString()
-      };
-      localStorage.setItem('gos_staff_password_flags', JSON.stringify(flags));
-    } catch (e) {
-      console.error('Error saving staff password flag:', e);
-    }
-  },
+  setPasswordFlag: () => {},
 
-  clearPasswordFlag: (identifiers = []) => {
-    try {
-      const flags = staffPasswordUtils.getFlags();
-      identifiers.forEach(id => {
-        if (id !== undefined && id !== null && flags[id]) {
-          flags[id].must_change_password = false;
-        }
-      });
-      localStorage.setItem('gos_staff_password_flags', JSON.stringify(flags));
-    } catch (e) {
-      console.error('Error clearing staff password flag:', e);
-    }
-  },
+  clearPasswordFlag: () => {},
 
-  getTempPassword: (staffOrUser) => {
-    try {
-      const sessionPass = sessionStorage.getItem('gos_session_temp_pass') || localStorage.getItem('gos_session_temp_pass');
-      if (sessionPass) return sessionPass;
-      const flags = staffPasswordUtils.getFlags();
-      if (!staffOrUser) return '';
-      if (typeof staffOrUser === 'object') {
-        const keys = [staffOrUser.id, staffOrUser.login_id, staffOrUser.username, staffOrUser.employee_id, staffOrUser.email];
-        for (const k of keys) {
-          if (k !== undefined && k !== null && flags[k]?.temp_password) {
-            return flags[k].temp_password;
-          }
-        }
-      } else if (flags[staffOrUser]?.temp_password) {
-        return flags[staffOrUser].temp_password;
-      }
-      return '';
-    } catch {
-      return '';
-    }
-  }
+  getTempPassword: () => ''
 };
 
 export const staffAuthService = {

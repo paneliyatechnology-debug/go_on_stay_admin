@@ -201,8 +201,6 @@ export const AuthProvider = ({ children }) => {
           if (userData.username) staffPasswordUtils.setPasswordFlag(userData.username, true, password);
           if (userData.email) staffPasswordUtils.setPasswordFlag(userData.email, true, password);
         }
-        sessionStorage.setItem('gos_session_temp_pass', password);
-        localStorage.setItem('gos_session_temp_pass', password);
         setUser(userData);
         setAccessToken(access);
         localStorage.setItem('user', JSON.stringify(userData));

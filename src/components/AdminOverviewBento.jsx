@@ -142,7 +142,7 @@ const AdminOverviewBento = ({
   return (
     <div className="space-y-6">
       {/* Row 1: 4 Pastel KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5">
         <button
           type="button"
           onClick={() => onSelectTab?.('HOTELS')}
@@ -156,7 +156,7 @@ const AdminOverviewBento = ({
               Total Hotels ({approvedHotelsCount} Live)
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-white/30 flex items-center justify-center text-slate-900">
+          <div className="w-11 h-11 rounded-xl bg-transparent border-2 border-[#8B63B5] flex items-center justify-center text-[#8B63B5]">
             <Building2 className="w-5 h-5" />
           </div>
         </button>
@@ -174,7 +174,7 @@ const AdminOverviewBento = ({
               Total Bookings ({confirmedBookingsCount} Confirmed)
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-white/30 flex items-center justify-center text-slate-900">
+          <div className="w-11 h-11 rounded-xl bg-transparent border-2 border-emerald-700 flex items-center justify-center text-emerald-700">
             <CalendarCheck className="w-5 h-5" />
           </div>
         </button>
@@ -192,7 +192,7 @@ const AdminOverviewBento = ({
               Customers ({totalOwnersCount} Owners)
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-white/30 flex items-center justify-center text-slate-900">
+          <div className="w-11 h-11 rounded-xl bg-transparent border-2 border-indigo-700 flex items-center justify-center text-indigo-700">
             <Users className="w-5 h-5" />
           </div>
         </button>
@@ -210,7 +210,7 @@ const AdminOverviewBento = ({
               Revenue ({capturedPaymentsCount} Captured)
             </p>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-white/30 flex items-center justify-center text-slate-900">
+          <div className="w-11 h-11 rounded-xl bg-transparent border-2 border-amber-700 flex items-center justify-center text-amber-700">
             <IndianRupee className="w-5 h-5" />
           </div>
         </button>
@@ -378,14 +378,18 @@ const AdminOverviewBento = ({
                     onMouseLeave={() => setHoveredIdx(null)}
                     onClick={() => setHoveredIdx((prev) => (prev === i ? null : i))}
                   />
-                  <text
-                    x={pt.x}
-                    y={chartGeom.height - 2}
-                    textAnchor="middle"
-                    className="fill-slate-400 text-[10px] font-semibold pointer-events-none"
-                  >
-                    {pt.label}
-                  </text>
+                  {(chartGeom.totalPts.length <= 8 ||
+                    i % Math.ceil(chartGeom.totalPts.length / 6) === 0 ||
+                    i === chartGeom.totalPts.length - 1) && (
+                    <text
+                      x={pt.x}
+                      y={chartGeom.height - 2}
+                      textAnchor="middle"
+                      className="fill-slate-400 text-[10px] font-semibold pointer-events-none"
+                    >
+                      {pt.label}
+                    </text>
+                  )}
                 </g>
               ))}
             </svg>

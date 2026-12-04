@@ -86,11 +86,7 @@ const ProtectedRoute = ({ children, allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'STA
         return;
       }
 
-      const effectiveOldPassword =
-        staffPasswordUtils.getTempPassword(user) ||
-        sessionStorage.getItem('gos_session_temp_pass') ||
-        localStorage.getItem('gos_session_temp_pass') ||
-        '';
+      const effectiveOldPassword = staffPasswordUtils.getTempPassword(user) || '';
 
       if (effectiveOldPassword && newPassword === effectiveOldPassword) {
         setErrorMsg('New password must be different from your previous temporary password.');

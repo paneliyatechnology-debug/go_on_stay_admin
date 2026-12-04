@@ -698,30 +698,30 @@ const AdminStaffManagement = () => {
     <div className="space-y-6 animate-in fade-in duration-300">
 
       {/* ADMIN STAFF MANAGEMENT HEADER BANNER */}
-      <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-5 text-slate-900 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-6 h-6 text-[#8B63B5]" />
+      <div className="bg-white border border-slate-100 rounded-2xl p-3 sm:p-5 text-slate-900 shadow-xs flex flex-row items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 flex-1">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4 sm:w-6 sm:h-6 text-[#8B63B5]" />
           </div>
-          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+          <h2 className="text-xs sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
             Admin Staff Management
           </h2>
         </div>
 
-        <div className="flex items-center gap-2 self-stretch md:self-auto justify-end">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={loadStaff}
             disabled={loading}
-            className="px-3.5 py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="p-2 sm:px-3.5 sm:py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             title="Refresh Staff Roster from Backend API"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#8B63B5] ${loading ? 'animate-spin' : ''}`} /> Refresh
+            <RefreshCw className={`w-3.5 h-3.5 text-[#8B63B5] ${loading ? 'animate-spin' : ''}`} /> <span className="hidden sm:inline">Refresh</span>
           </button>
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="px-4 py-2 rounded-full bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] hover:brightness-105 text-white font-bold text-xs transition-all shadow-sm shadow-[#8E65B8]/25 inline-flex items-center gap-2 cursor-pointer"
+            className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] hover:brightness-105 text-white font-bold text-[11px] sm:text-xs transition-all shadow-sm shadow-[#8E65B8]/25 inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" /> Add New Staff
           </button>
@@ -792,7 +792,7 @@ const AdminStaffManagement = () => {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
           {DEPARTMENTS.map((dept) => {
             const Icon = dept.icon;
             const count = getDepartmentStaffCount(dept.id);

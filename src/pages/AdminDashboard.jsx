@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { cleanTemporaryUrlParams } from '../utils/urlManager';
 import {
   Users, Building2, BedDouble, CalendarCheck, IndianRupee, TrendingUp, BarChart3, Award, Percent,
-  ShieldCheck, Lock, Unlock, CheckCircle, CheckCircle2, XCircle, Search, RefreshCw, CreditCard, RotateCcw,
+  ShieldCheck, Lock, Unlock, CheckCircle, CheckCircle2, X, XCircle, Search, RefreshCw, CreditCard, RotateCcw,
   Tag, Star, Download, Plus, Trash2, Filter, AlertCircle, Ban, Check, UserCheck, Shield,
   Layers, ArrowUpRight, ChevronRight, ChevronLeft, Activity, Sliders, CheckSquare, Sparkles, UserPlus, Menu,
   Landmark, Clock, FileText, ExternalLink, HelpCircle, AlertTriangle, Eye, ShieldAlert, Wallet, Bell, MessageSquare, Archive
@@ -154,6 +154,7 @@ const AdminDashboard = () => {
   const [syncingGatewayBookingId, setSyncingGatewayBookingId] = useState(null);
   const [retryingRefundBookingId, setRetryingRefundBookingId] = useState(null);
   const [fetchingBackendRefundDetails, setFetchingBackendRefundDetails] = useState(false);
+  const [refundDetailModal, setRefundDetailModal] = useState(null);
   const [showManualBankForm, setShowManualBankForm] = useState(false);
   const [manualBankData, setManualBankData] = useState({
     account_holder_name: '',
@@ -667,45 +668,6 @@ const AdminDashboard = () => {
 
       let rawBookings = bookingsRes.status === 'fulfilled' ? (bookingsRes.value.data.results || bookingsRes.value.data || []) : [];
       let rawSettlements = settlementsRes.status === 'fulfilled' ? (settlementsRes.value.data?.results || []) : [];
-
-      try {
-        const pendingMap = JSON.parse(localStorage.getItem('pending_cancellations') || '{}');
-        rawBookings = rawBookings.map((b) => {
-          const p = pendingMap[String(b.id)] || pendingMap[String(b.booking_id)] || pendingMap[String(b.booking_id || '').replace(/^#/, '')];
-          if (p) {
-            const bStatus = (b.booking_status || b.status || '').toUpperCase();
-            const pStatus = (b.payment_status || '').toUpperCase();
-            if (bStatus !== 'CANCELLED' && bStatus !== 'REFUNDED' && pStatus !== 'REFUNDED') {
-              return {
-                ...b,
-                status: p.booking_status || 'CANCEL_REQUESTED',
-                booking_status: p.booking_status || 'CANCEL_REQUESTED',
-                cancellation_status: p.cancellation_status || 'CANCEL_REQUESTED',
-                payment_status: p.payment_status || b.payment_status,
-                owner_approval_status: p.owner_approval_status || 'PENDING',
-                refund_amount: p.refundable_amount || b.refund_amount,
-                refundable_amount: p.refundable_amount || b.refundable_amount,
-                cancellation_breakdown: {
-                  ...(b.cancellation_breakdown || {}),
-                  owner_approval: { status: p.owner_approval_status || 'PENDING' }
-                }
-              };
-            } else if (p.owner_approval_status) {
-              return {
-                ...b,
-                owner_approval_status: p.owner_approval_status,
-                cancellation_breakdown: {
-                  ...(b.cancellation_breakdown || {}),
-                  owner_approval: { status: p.owner_approval_status }
-                }
-              };
-            }
-          }
-          return b;
-        });
-      } catch (e) {
-        console.warn('LocalStorage admin merge notice:', e);
-      }
 
       setBookingsList(rawBookings);
       if (bookingsRes.value?.data?.count !== undefined) setBookingsTotalCount(bookingsRes.value.data.count);
@@ -1602,29 +1564,6 @@ const AdminDashboard = () => {
         timestamp: new Date().toISOString()
       };
       setLastPayoutResult(resultObj);
-
-      // Update local storage pending cancellations so customer & owner portals reflect refund immediately
-      try {
-        const pendingMap = JSON.parse(localStorage.getItem('pending_cancellations') || '{}');
-        const bIdStr = String(bookingId);
-        const cleanBId = bIdStr.replace(/^#/, '');
-        const updatedEntry = {
-          ...(pendingMap[bIdStr] || pendingMap[cleanBId] || {}),
-          status: 'REFUNDED',
-          booking_status: 'REFUNDED',
-          cancellation_status: 'REFUNDED',
-          payment_status: 'REFUNDED',
-          refund_status: 'REFUNDED',
-          refund_arn: actualPayoutId
-        };
-        pendingMap[bIdStr] = updatedEntry;
-        pendingMap[cleanBId] = updatedEntry;
-        if (selectedRefundBooking.id) pendingMap[String(selectedRefundBooking.id)] = updatedEntry;
-        if (selectedRefundBooking.booking_id) pendingMap[String(selectedRefundBooking.booking_id)] = updatedEntry;
-        localStorage.setItem('pending_cancellations', JSON.stringify(pendingMap));
-      } catch (e) {
-        console.warn('LocalStorage refund update notice:', e);
-      }
 
       showToast(`✅ Refund Successful! Refund ID: ${actualPayoutId} (Amount: ₹${refundAmount})`, 'success');
 
@@ -2526,7 +2465,7 @@ const AdminDashboard = () => {
   const pendingRefundsCount = refundCandidates.filter(b => {
     const s = (b.status || b.booking_status || '').toUpperCase();
     const isRefunded = s === 'REFUNDED' || (b.payment_status || '').toUpperCase() === 'REFUNDED' || (b.refund_status || '').toUpperCase() === 'PROCESSED';
-    return !isRefunded && checkOwnerApprovalStatus(b) === 'APPROVED';
+    return !isRefunded;
   }).length;
 
   const awaitingOwnerCount = refundCandidates.filter(b => {
@@ -2543,7 +2482,7 @@ const AdminDashboard = () => {
     const ownerApproval = checkOwnerApprovalStatus(b);
 
     if (refundFilterStatus === 'PENDING') {
-      return !isRefunded && ownerApproval === 'APPROVED';
+      return !isRefunded;
     }
     if (refundFilterStatus === 'AWAITING_OWNER') {
       return !isRefunded && ownerApproval === 'PENDING';
@@ -2713,7 +2652,7 @@ const AdminDashboard = () => {
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
+              onClick={() => setMobileSidebarOpen(true)}
               className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
               aria-label="Open menu"
             >
@@ -2979,7 +2918,7 @@ const AdminDashboard = () => {
                               </button>
                               <button
                                 onClick={() => handleDeleteHotel(h.id, h.name)}
-                                className="py-1.5 px-3 rounded-lg bg-slate-100 text-slate-600 hover:bg-rose-600 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none cursor-pointer"
+                                className="py-1.5 px-3 rounded-lg bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] hover:bg-[#8B63B5] hover:text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer"
                                 title="Delete Hotel"
                               >
                                 <Trash2 className="w-3.5 h-3.5 shrink-0" /> Delete
@@ -2992,7 +2931,7 @@ const AdminDashboard = () => {
                                 className={`py-1.5 px-3 rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer ${
                                   h.status === 'SUSPENDED'
                                     ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white'
+                                    : 'bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] hover:bg-[#8B63B5] hover:text-white'
                                 }`}
                                 title={h.status === 'SUSPENDED' ? "Unblock this Hotel" : "Block this Hotel"}
                               >
@@ -3010,14 +2949,14 @@ const AdminDashboard = () => {
                                 onClick={() => {
                                   navigate(`/hotels/${h.id}`);
                                 }}
-                                className="py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer"
+                                className="py-1.5 px-3 rounded-lg bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] hover:bg-[#8B63B5] hover:text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer"
                                 title="View full hotel details, rooms, and bookings"
                               >
                                 <Building2 className="w-3.5 h-3.5 shrink-0" /> View Details
                               </button>
                               <button
                                 onClick={() => handleDeleteHotel(h.id, h.name)}
-                                className="py-1.5 px-3 rounded-lg bg-slate-100 text-slate-600 hover:bg-rose-600 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none cursor-pointer"
+                                className="py-1.5 px-3 rounded-lg bg-[#F4EFFA] text-[#8B63B5] border border-[#E4D7F5] hover:bg-[#8B63B5] hover:text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap leading-none transition-all cursor-pointer"
                                 title="Delete Hotel"
                               >
                                 <Trash2 className="w-3.5 h-3.5 shrink-0" /> Delete
@@ -3033,7 +2972,7 @@ const AdminDashboard = () => {
             </div>
 
             {/* Mobile Cards View */}
-            <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-3 p-3 sm:p-4">
               {filteredHotels.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 font-medium">No hotel properties match the search criteria.</div>
               ) : (
@@ -3299,7 +3238,7 @@ const AdminDashboard = () => {
               </div>
 
               {/* Mobile Cards View */}
-              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-3 p-3 sm:p-4">
                 {loadingUsers ? (
                   <div className="p-8 text-center text-slate-500 font-semibold">
                     <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
@@ -3478,7 +3417,7 @@ const AdminDashboard = () => {
             </div>
 
             {/* Mobile Cards View */}
-            <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-3 p-3 sm:p-4">
               {filteredBookings.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 font-medium">No reservations found.</div>
               ) : (
@@ -3562,7 +3501,7 @@ const AdminDashboard = () => {
           <div className="space-y-6">
             
             {/* 6 Top Summary KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5 text-xs">
+            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3.5 text-xs">
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-900 font-bold block">Total Gross Bookings</span>
                 <p className="text-xl font-black text-slate-900">
@@ -4318,16 +4257,6 @@ const AdminDashboard = () => {
                                           <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> REFUNDED
                                           </span>
-                                          <button
-                                            type="button"
-                                            disabled={syncingGatewayBookingId === String(earning.booking_id || earning.id)}
-                                            onClick={() => handleSyncRefundGatewayStatus(tBooking || earning)}
-                                            className="py-1 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-[10px] transition-all inline-flex items-center gap-1 cursor-pointer"
-                                            title="Sync Gateway Status (API 5)"
-                                          >
-                                            <RefreshCw className={`w-3 h-3 ${syncingGatewayBookingId === String(earning.booking_id || earning.id) ? 'animate-spin' : ''}`} />
-                                            <span>Sync</span>
-                                          </button>
                                         </div>
                                       );
                                     }
@@ -4338,16 +4267,6 @@ const AdminDashboard = () => {
                                           <span className="px-2.5 py-1 rounded-md text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 inline-flex items-center gap-1">
                                             <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" /> Processing
                                           </span>
-                                          <button
-                                            type="button"
-                                            disabled={syncingGatewayBookingId === String(earning.booking_id || earning.id)}
-                                            onClick={() => handleSyncRefundGatewayStatus(tBooking || earning)}
-                                            className="py-1 px-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold text-[10px] border border-blue-200 transition-all inline-flex items-center gap-1 cursor-pointer"
-                                            title="Sync Gateway Status (API 5)"
-                                          >
-                                            <RefreshCw className={`w-3 h-3 ${syncingGatewayBookingId === String(earning.booking_id || earning.id) ? 'animate-spin' : ''}`} />
-                                            <span>Sync</span>
-                                          </button>
                                         </div>
                                       );
                                     }
@@ -4577,7 +4496,7 @@ const AdminDashboard = () => {
               </div>
 
               {/* Mobile Cards View */}
-              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-3 p-3 sm:p-4">
                 {filteredSettlements.length === 0 ? (
                   <div className="p-8 text-center text-slate-500 font-bold">No Settlement Records Found</div>
                 ) : (
@@ -4668,7 +4587,7 @@ const AdminDashboard = () => {
           <div className="space-y-6">
             
             {/* Top Stats Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
                 <div className="flex items-center justify-between text-slate-900 font-bold mb-2">
                   <span className="text-xs font-bold uppercase tracking-wider">Ready For Admin Refund</span>
@@ -4690,7 +4609,12 @@ const AdminDashboard = () => {
                   </div>
                 </div>
                 <div className="text-2xl font-black text-slate-900">
-                  {bookingsList.filter(b => (b.status || b.booking_status || '').toUpperCase() === 'REFUNDED' || (b.payment_status || '').toUpperCase() === 'REFUNDED').length}
+                  {refundCandidates.filter(b => {
+                    const s = (b.status || b.booking_status || '').toUpperCase();
+                    const p = (b.payment_status || '').toUpperCase();
+                    const r = (b.refund_status || '').toUpperCase();
+                    return s === 'REFUNDED' || p === 'REFUNDED' || r === 'REFUNDED' || r === 'PROCESSED';
+                  }).length}
                 </div>
                 <p className="text-xs text-emerald-700 font-semibold mt-1">
                   ₹{totalRefundedSum.toFixed(2)} refunded to guests
@@ -4705,10 +4629,7 @@ const AdminDashboard = () => {
                   </div>
                 </div>
                 <div className="text-2xl font-black text-slate-900">
-                  {bookingsList.filter(b => {
-                    const s = (b.status || b.booking_status || '').toUpperCase();
-                    return s === 'CANCEL_REQUESTED' || s === 'CANCELLATION_REQUESTED';
-                  }).length}
+                  {pendingRefundsCount}
                 </div>
                 <p className="text-xs text-blue-700 font-semibold mt-1">
                   Ready for Admin refund
@@ -4723,7 +4644,11 @@ const AdminDashboard = () => {
                   </div>
                 </div>
                 <div className="text-2xl font-black text-slate-900">
-                  {bookingsList.filter(b => (b.status || b.booking_status || '').toUpperCase() === 'REFUND_FAILED').length}
+                  {refundCandidates.filter(b => {
+                    const s = (b.status || b.booking_status || '').toUpperCase();
+                    const r = (b.refund_status || '').toUpperCase();
+                    return s === 'REFUND_FAILED' || r === 'FAILED' || r === 'REFUND_FAILED';
+                  }).length}
                 </div>
                 <p className="text-xs text-red-700 font-semibold mt-1">
                   Retryable without duplicates
@@ -4743,7 +4668,7 @@ const AdminDashboard = () => {
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                 >
-                  All Requests ({refundCandidates.length})
+                  All Requests
                 </button>
                 <button
                   type="button"
@@ -4754,26 +4679,7 @@ const AdminDashboard = () => {
                       : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
                   }`}
                 >
-                  <span>Owner Approved & Ready</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                    refundFilterStatus === 'PENDING' ? 'bg-amber-800 text-amber-100' : 'bg-amber-200 text-amber-900'
-                  }`}>
-                    {pendingRefundsCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRefundFilterStatus('AWAITING_OWNER')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                    refundFilterStatus === 'AWAITING_OWNER'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
-                  }`}
-                >
-                  Direct Refund ({bookingsList.filter(b => {
-                    const s = (b.status || b.booking_status || '').toUpperCase();
-                    return s === 'CANCEL_REQUESTED' || s === 'CANCELLATION_REQUESTED';
-                  }).length})
+                  <span>Pending Refunds</span>
                 </button>
                 <button
                   type="button"
@@ -4784,7 +4690,7 @@ const AdminDashboard = () => {
                       : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
                   }`}
                 >
-                  Completed ({bookingsList.filter(b => (b.status || b.booking_status || '').toUpperCase() === 'REFUNDED' || (b.payment_status || '').toUpperCase() === 'REFUNDED').length})
+                  Completed
                 </button>
                 <button
                   type="button"
@@ -4798,7 +4704,7 @@ const AdminDashboard = () => {
                       : 'bg-red-50 hover:bg-red-100 text-red-800 border border-red-200'
                   }`}
                 >
-                  Failed Retries ({bookingsList.filter(b => (b.status || b.booking_status || '').toUpperCase() === 'REFUND_FAILED').length})
+                  Failed Retries
                 </button>
 
 
@@ -4820,25 +4726,21 @@ const AdminDashboard = () => {
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
               {/* Desktop Table View */}
               <div className="hidden lg:block overflow-x-auto">
-                <table className="w-full min-w-[1250px] text-left border-collapse">
+                <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-900 uppercase tracking-wider whitespace-nowrap">
                       <th className="py-3.5 px-4 whitespace-nowrap">Booking / Dates</th>
                       <th className="py-3.5 px-4 whitespace-nowrap">Customer Details</th>
                       <th className="py-3.5 px-4 whitespace-nowrap">Hotel Property</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Original Paid</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Fee Deducted</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Refund Amount</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Masked Bank / Destination</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Owner Approval</th>
                       <th className="py-3.5 px-4 whitespace-nowrap">Refund Status</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Details</th>
                       <th className="py-3.5 px-4 text-right whitespace-nowrap">Refund Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs font-normal text-black">
                     {refundFilteredBookings.length === 0 ? (
                       <tr>
-                        <td colSpan="10" className="py-12 text-center text-slate-900 font-bold">
+                        <td colSpan="6" className="py-12 text-center text-slate-900 font-bold">
                           <RotateCcw className="w-8 h-8 mx-auto mb-2 opacity-30" />
                           <p className="font-bold text-sm text-slate-600">No Cancellation or Refund Records Found</p>
                           <p className="text-xs text-slate-900 font-bold mt-1">
@@ -4890,48 +4792,6 @@ const AdminDashboard = () => {
                               <div className="text-[11px] text-black font-normal">{b.room_type_name || b.room_details?.name || 'Standard Room'}</div>
                             </td>
 
-                            <td className="py-3.5 px-4 font-mono font-normal text-black">
-                              ₹{grossAmt.toFixed(2)}
-                            </td>
-
-                            <td className="py-3.5 px-4 font-mono font-normal text-black">
-                              {feeAmt > 0 ? `-₹${feeAmt.toFixed(2)}` : '₹0.00'}
-                            </td>
-
-                            <td className="py-3.5 px-4 font-mono font-normal text-black text-sm">
-                              ₹{refundAmt.toFixed(2)}
-                            </td>
-
-                            <td className="py-3.5 px-4">
-                              <div className="space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <CreditCard className="w-3.5 h-3.5 text-teal-600" />
-                                  <span className="font-mono font-bold text-slate-800 text-[11px] truncate block max-w-[130px]" title={refDetails.payment_id}>
-                                    {refDetails.payment_id || 'Original Source'}
-                                  </span>
-                                </div>
-                                <div className="text-[10px] text-slate-900 font-medium font-semibold">
-                                  Razorpay Original Source
-                                </div>
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-4">
-                              {isOwnerApproved ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  <CheckCircle2 className="w-3 h-3" /> Owner Approved
-                                </span>
-                              ) : isOwnerRejected ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-red-50 text-red-700 border border-red-200">
-                                  <XCircle className="w-3 h-3" /> Owner Rejected
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                                  <ShieldCheck className="w-3 h-3 text-blue-600" /> Direct Admin Action
-                                </span>
-                              )}
-                            </td>
-
                             <td className="py-3.5 px-4">
                               {isRefunded ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
@@ -4960,6 +4820,27 @@ const AdminDashboard = () => {
                               )}
                             </td>
 
+                            <td className="py-3.5 px-4">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRefundDetailModal({
+                                    booking: b,
+                                    grossAmt,
+                                    feeAmt,
+                                    refundAmt,
+                                    refDetails,
+                                    isRefunded,
+                                    isProcessing,
+                                    isFailed,
+                                  })
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-[#F4EFFA] hover:bg-[#E4D7F5] text-[#8B63B5] font-bold text-[11px] transition-colors cursor-pointer"
+                              >
+                                Show More
+                              </button>
+                            </td>
+
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               {isRefunded ? (
                                 <div className="flex items-center gap-1.5 justify-end">
@@ -4967,16 +4848,6 @@ const AdminDashboard = () => {
                                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                     <span>{b.refund_arn || 'Completed'}</span>
                                   </span>
-                                  <button
-                                    type="button"
-                                    disabled={syncingGatewayBookingId === String(b.booking_id || b.id)}
-                                    onClick={() => handleSyncRefundGatewayStatus(b)}
-                                    className="py-1 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-[10px] transition-all inline-flex items-center gap-1 cursor-pointer"
-                                    title="Sync Gateway Status (API 5)"
-                                  >
-                                    <RefreshCw className={`w-3 h-3 ${syncingGatewayBookingId === String(b.booking_id || b.id) ? 'animate-spin' : ''}`} />
-                                    <span>Sync</span>
-                                  </button>
                                 </div>
                               ) : isProcessing ? (
                                 <div className="flex items-center gap-1.5 justify-end">
@@ -4984,16 +4855,6 @@ const AdminDashboard = () => {
                                     <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
                                     <span>Processing</span>
                                   </span>
-                                  <button
-                                    type="button"
-                                    disabled={syncingGatewayBookingId === String(b.booking_id || b.id)}
-                                    onClick={() => handleSyncRefundGatewayStatus(b)}
-                                    className="py-1 px-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold text-[10px] border border-blue-200 transition-all inline-flex items-center gap-1 cursor-pointer"
-                                    title="Sync Gateway Status (API 5)"
-                                  >
-                                    <RefreshCw className={`w-3 h-3 ${syncingGatewayBookingId === String(b.booking_id || b.id) ? 'animate-spin' : ''}`} />
-                                    <span>Sync</span>
-                                  </button>
                                 </div>
                               ) : (isFailed || b.can_retry || b.allow_retry) ? (
                                 <div className="flex items-center gap-1.5 justify-end">
@@ -5043,7 +4904,7 @@ const AdminDashboard = () => {
               </div>
 
               {/* Mobile Cards View */}
-              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-3 p-3 sm:p-4">
                 {refundFilteredBookings.length === 0 ? (
                   <div className="p-8 text-center text-slate-500 font-bold">No Cancellation or Refund Records Found</div>
                 ) : (
@@ -5250,7 +5111,7 @@ const AdminDashboard = () => {
               </div>
 
               {/* Mobile Cards View */}
-              <div className="block lg:hidden divide-y divide-slate-100 p-3 sm:p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-3 p-3 sm:p-4">
                 {filteredPayments.length === 0 ? (
                   <div className="p-8 text-center text-slate-500 font-medium">No payment records matching the selected filter.</div>
                 ) : (
@@ -5329,7 +5190,7 @@ const AdminDashboard = () => {
               </div>
               <button
                 onClick={() => setShowCouponModal(true)}
-                className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#F3E5AB] to-[#C5A880] text-slate-950 font-black text-xs hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap leading-none shadow-md shadow-[#8E65B8]/25 cursor-pointer"
+                className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] text-white font-black text-xs hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap leading-none shadow-md shadow-[#8E65B8]/25 cursor-pointer"
               >
                 <Plus className="w-4 h-4 shrink-0" /> Create Promo Coupon
               </button>
@@ -5469,7 +5330,7 @@ const AdminDashboard = () => {
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 shadow-lg space-y-4 text-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                <Tag className="w-4 h-4 text-red-600" /> Create Promo Coupon
+                <Tag className="w-4 h-4 text-[#8B63B5]" /> Create Promo Coupon
               </h3>
               <button onClick={() => setShowCouponModal(false)} className="text-slate-400 hover:text-slate-900 font-black text-xl">&times;</button>
             </div>
@@ -5558,7 +5419,7 @@ const AdminDashboard = () => {
                 </button>
                 <button
                   type="submit"
-                  className="py-2 px-3.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700"
+                  className="py-2 px-3.5 rounded-lg bg-gradient-to-r from-[#8E65B8] to-[#A47FD0] text-white font-bold hover:brightness-105 cursor-pointer"
                 >
                   Save Coupon
                 </button>
@@ -6333,7 +6194,15 @@ const AdminDashboard = () => {
             <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs">
               <div>
                 <span className="text-[10px] text-emerald-700 font-bold uppercase block">Destination Account</span>
-                <span className="font-black font-mono text-emerald-950">{selectedStatementEarning.destination_summary || 'Not registered'}</span>
+                <span className="font-black font-mono text-emerald-950">
+                  {(() => {
+                    const raw = String(selectedStatementEarning.account_number || selectedStatementEarning.destination_summary || '').trim();
+                    if (!raw) return 'Not registered';
+                    const digits = raw.replace(/\D/g, '');
+                    if (digits.length >= 4) return `A/C: XXXXXX${digits.slice(-4)}`;
+                    return raw;
+                  })()}
+                </span>
               </div>
               <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black border border-emerald-300">
                 Encrypted & Masked
@@ -6654,15 +6523,6 @@ const AdminDashboard = () => {
                       {(lastPayoutResult.status === 'PENDING' || lastPayoutResult.status === 'PROCESSING' || lastPayoutResult.status === 'QUEUED') && (
                         <div className="pt-2 mt-2 border-t border-blue-200 flex items-center justify-between">
                           <span className="text-[10px] text-blue-700 font-semibold">Gateway is processing payout in background.</span>
-                          <button
-                            type="button"
-                            disabled={syncingGatewayBookingId === String(selectedRefundBooking?.id || selectedRefundBooking?.booking_id)}
-                            onClick={() => handleCheckCustomerPayoutStatus(selectedRefundBooking)}
-                            className="text-[10px] font-black text-blue-800 bg-white border border-blue-300 hover:bg-blue-100 px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer"
-                          >
-                            <RefreshCw className={`w-3 h-3 ${syncingGatewayBookingId === String(selectedRefundBooking?.id || selectedRefundBooking?.booking_id) ? 'animate-spin' : ''}`} />
-                            Sync Status
-                          </button>
                         </div>
                       )}
                     </div>
@@ -6912,6 +6772,150 @@ const AdminDashboard = () => {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {refundDetailModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  Refund Details #{refundDetailModal.booking.id}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {refundDetailModal.booking.check_in} → {refundDetailModal.booking.check_out}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRefundDetailModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Customer</span>
+                <span className="font-bold text-slate-900 block">{refundDetailModal.refDetails.customer_name}</span>
+                <span className="text-slate-600 block truncate">{refundDetailModal.booking.user_email || refundDetailModal.booking.guest_email || '—'}</span>
+                {(refundDetailModal.booking.guest_phone || refundDetailModal.booking.user_phone) && (
+                  <span className="text-slate-500 font-mono block">{refundDetailModal.booking.guest_phone || refundDetailModal.booking.user_phone}</span>
+                )}
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Hotel & Room</span>
+                <span className="font-bold text-slate-900 block">{refundDetailModal.booking.hotel_name || refundDetailModal.booking.hotel_details?.name || 'Hotel Property'}</span>
+                <span className="text-slate-600 block">{refundDetailModal.booking.room_type_name || refundDetailModal.booking.room_details?.name || 'Standard Room'}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Original Paid</span>
+                <span className="font-mono font-bold text-slate-900 text-sm">₹{refundDetailModal.grossAmt.toFixed(2)}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">
+                  Cancellation Fee
+                  {(() => {
+                    const rawPct = Number(
+                      refundDetailModal.booking.cancellation_fee_percentage ||
+                        refundDetailModal.booking.cancellation_quote?.cancellation_fee_percentage ||
+                        0
+                    );
+                    const pct =
+                      rawPct > 0
+                        ? rawPct
+                        : refundDetailModal.grossAmt > 0 && refundDetailModal.feeAmt > 0
+                          ? Math.round((refundDetailModal.feeAmt / refundDetailModal.grossAmt) * 100)
+                          : 0;
+                    return pct > 0 ? ` (${pct}%)` : '';
+                  })()}
+                </span>
+                <span className="font-mono font-bold text-rose-600 text-sm">
+                  {refundDetailModal.feeAmt > 0 ? `-₹${refundDetailModal.feeAmt.toFixed(2)}` : '₹0.00'}
+                </span>
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  {refundDetailModal.booking.cancellation_quote?.time_display ||
+                    (refundDetailModal.booking.is_immediate_cancellation
+                      ? 'Immediate Cancellation (0% Fee)'
+                      : refundDetailModal.feeAmt > 0
+                        ? 'Based on cancellation time window'
+                        : 'Free Cancellation Window (0% Fee)')}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+                <span className="text-[10px] font-bold text-emerald-700 uppercase block">Refund Amount</span>
+                <span className="font-mono font-black text-emerald-900 text-sm">₹{refundDetailModal.refundAmt.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-semibold">Booked On</span>
+                <span className="font-bold text-slate-800">
+                  {refundDetailModal.booking.created_at ? formatDisplayDate(refundDetailModal.booking.created_at) : '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-semibold">Check-in / Check-out</span>
+                <span className="font-bold text-slate-800">
+                  {refundDetailModal.booking.check_in} → {refundDetailModal.booking.check_out}
+                </span>
+              </div>
+              {(refundDetailModal.booking.cancelled_at || refundDetailModal.booking.cancellation_requested_at) && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-semibold">Cancelled On</span>
+                  <span className="font-bold text-rose-700">
+                    {formatDisplayDate(refundDetailModal.booking.cancelled_at || refundDetailModal.booking.cancellation_requested_at)}
+                  </span>
+                </div>
+              )}
+              {refundDetailModal.booking.refunded_at && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-semibold">Refunded On</span>
+                  <span className="font-bold text-emerald-700">
+                    {formatDisplayDate(refundDetailModal.booking.refunded_at)}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-semibold">Destination / Payment ID</span>
+                <span className="font-mono font-bold text-slate-800">{refundDetailModal.refDetails.payment_id || 'Razorpay Original Source'}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-semibold">Refund Status</span>
+                <span className="font-bold text-slate-900">
+                  {refundDetailModal.isRefunded ? 'REFUNDED' : refundDetailModal.isProcessing ? 'PROCESSING' : refundDetailModal.isFailed ? 'FAILED' : 'PENDING REFUND'}
+                </span>
+              </div>
+              {refundDetailModal.booking.refund_arn && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-semibold">Refund ARN / ID</span>
+                  <span className="font-mono font-bold text-emerald-700">{refundDetailModal.booking.refund_arn}</span>
+                </div>
+              )}
+              {(refundDetailModal.booking.cancellation_reason || refundDetailModal.booking.reason) && (
+                <div className="pt-1 border-t border-slate-200">
+                  <span className="text-slate-500 font-semibold block">Cancellation Reason</span>
+                  <span className="text-slate-800">{refundDetailModal.booking.cancellation_reason || refundDetailModal.booking.reason}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setRefundDetailModal(null)}
+                className="py-2 px-5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -8,47 +8,20 @@ import {
 import api from '../services/api';
 import { formatDisplayDate } from '../utils/dateUtils';
 
-const DELETED_META_STORAGE_KEY = 'goonstay_deleted_hotels_meta';
+export const getDeletedHotelsMeta = () => ({});
 
-export const getDeletedHotelsMeta = () => {
+export const saveDeletedHotelMeta = (hotelId) => {
   try {
-    const raw = localStorage.getItem(DELETED_META_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (e) {
-    console.warn('Failed to parse deleted hotels metadata:', e);
-    return {};
-  }
-};
-
-export const saveDeletedHotelMeta = (hotelId, metaData) => {
-  try {
-    const current = getDeletedHotelsMeta();
-    current[hotelId] = {
-      ...metaData,
-      updated_at: new Date().toISOString()
-    };
-    localStorage.setItem(DELETED_META_STORAGE_KEY, JSON.stringify(current));
-    try {
-      const bc = new BroadcastChannel('goonstay_hotel_sync');
-      bc.postMessage({ type: 'HOTEL_DELETED', hotelId });
-    } catch (e) {}
-  } catch (e) {
-    console.warn('Failed to save deleted hotel metadata:', e);
-  }
+    const bc = new BroadcastChannel('goonstay_hotel_sync');
+    bc.postMessage({ type: 'HOTEL_DELETED', hotelId });
+  } catch (e) {}
 };
 
 export const removeDeletedHotelMeta = (hotelId) => {
   try {
-    const current = getDeletedHotelsMeta();
-    delete current[hotelId];
-    localStorage.setItem(DELETED_META_STORAGE_KEY, JSON.stringify(current));
-    try {
-      const bc = new BroadcastChannel('goonstay_hotel_sync');
-      bc.postMessage({ type: 'HOTEL_RESTORED', hotelId });
-    } catch (e) {}
-  } catch (e) {
-    console.warn('Failed to remove deleted hotel metadata:', e);
-  }
+    const bc = new BroadcastChannel('goonstay_hotel_sync');
+    bc.postMessage({ type: 'HOTEL_RESTORED', hotelId });
+  } catch (e) {}
 };
 
 const DeletedHotelsManagement = ({
@@ -239,7 +212,7 @@ const DeletedHotelsManagement = ({
       {/* KPI Summary Cards */}
       <div className="bg-white border border-slate-100 rounded-2xl p-6 sm:p-7 shadow-xs relative overflow-hidden">
         {/* KPI Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
           <div className="bg-[#FADBD8] rounded-2xl p-4 flex items-center justify-between">
             <div>
               <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Archived Properties</div>
@@ -247,16 +220,6 @@ const DeletedHotelsManagement = ({
             </div>
             <div className="w-10 h-10 rounded-xl bg-white/40 flex items-center justify-center text-slate-900">
               <Building2 className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-[#FAD6A5] rounded-2xl p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Historical Bookings Preserved</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-0.5">{totalRetainedBookingsCount}</div>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-white/40 flex items-center justify-center text-slate-900">
-              <Calendar className="w-5 h-5" />
             </div>
           </div>
 
@@ -310,7 +273,6 @@ const DeletedHotelsManagement = ({
                 <th className="p-4 whitespace-nowrap">Owner Details</th>
                 <th className="p-4 whitespace-nowrap">Location</th>
                 <th className="p-4 whitespace-nowrap">Deletion Date & Admin</th>
-                <th className="p-4 text-center whitespace-nowrap">Historical Bookings</th>
                 <th className="p-4 whitespace-nowrap">Compliance Status</th>
                 <th className="p-4 text-right whitespace-nowrap">Historical Actions</th>
               </tr>
@@ -404,13 +366,6 @@ const DeletedHotelsManagement = ({
                         <div className="text-[10px] text-slate-500 mt-0.5 font-mono whitespace-nowrap">
                           By: <span className="text-slate-700 font-semibold">{delMeta.deleted_by || 'Master Admin'}</span>
                         </div>
-                      </td>
-
-                      <td className="p-4 text-center whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
-                          <Calendar className="w-3.5 h-3.5 shrink-0" />
-                          <span className="whitespace-nowrap">{hBookings.length} Bookings</span>
-                        </span>
                       </td>
 
                       <td className="p-4 whitespace-nowrap">
@@ -530,7 +485,6 @@ const DeletedHotelsManagement = ({
               {[
                 { id: 'OVERVIEW', label: 'Property Overview', icon: Building2 },
                 { id: 'ROOMS', label: `Rooms & Inventory (${hotelRooms.length})`, icon: BedDouble },
-                { id: 'BOOKINGS', label: `Historical Bookings (${currentModalBookings.length})`, icon: Calendar },
                 { id: 'AUDIT', label: 'Compliance & Audit Log', icon: ShieldAlert },
               ].map(tab => {
                 const Icon = tab.icon;
@@ -726,7 +680,7 @@ const DeletedHotelsManagement = ({
                     </div>
                   </div>
 
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[10px]">
                         <tr>
